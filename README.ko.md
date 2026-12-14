@@ -2,6 +2,8 @@
 
 [English](README.md) · 한국어
 
+**진단 파일을 사이트 밖으로 내보내지 않고 Elasticsearch 진단 번들을 분석합니다.**
+
 **버전 0.14.3** · 판정 기준 Elasticsearch 9.5 공식 문서 · Python 3.8+ · 외부 의존성 없음
 
 Elastic [support-diagnostics](https://github.com/elastic/support-diagnostics) 가 만든 진단 번들을 **폐쇄망 안에서** 분석해 클러스터의 현재 이슈·잠재 이슈·설정 위험을 리포트로 만듭니다.
