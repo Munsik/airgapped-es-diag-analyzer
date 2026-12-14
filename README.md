@@ -2,6 +2,8 @@
 
 English · [한국어](README.ko.md)
 
+**Analyze Elasticsearch diagnostic bundles without the files ever leaving the site.**
+
 **Version 0.14.3** · Findings based on the Elasticsearch 9.5 official docs · Python 3.8+ · No external dependencies
 
 esdoctor analyzes bundles created by Elastic [support-diagnostics](https://github.com/elastic/support-diagnostics) **inside an air-gapped network** and produces a report of current issues, potential issues and configuration risks.
