@@ -29,6 +29,8 @@ from .i18n import T, N_, tr
 from .util import parse_bytes, parse_time_ms
 
 DOCS = {
+    "ingest": ("Ingest settings", "https://www.elastic.co/docs/reference/elasticsearch/configuration-reference/ingest-settings"),
+    "minimum": ("Minimum lifecycle", "https://www.elastic.co/docs/manage-data/lifecycle/data-stream/dlm-minimum-lifecycle"),
     "stack": (N_("settings_kb._.01"),
               "https://www.elastic.co/docs/deploy-manage/stack-settings#static-dynamic"),
     "put": ("Cluster update settings API",
@@ -104,6 +106,14 @@ def S(default, kind, scope, meaning, up=None, down=None, change=None, risk=None,
 
 
 KB = {
+    "ingest.pipeline.max_pipelines": S(
+        "10000", "dynamic", "cluster", N_("es96.kb.count"), change=N_("es96.kb.creation"), doc="ingest"),
+    "ingest.pipeline.max_pipeline_size": S(
+        "1mb", "dynamic", "cluster", N_("es96.kb.size"), change=N_("es96.kb.request"), doc="ingest"),
+    "ingest.pipeline.max_total_metadata_size": S(
+        "25mb", "dynamic", "cluster", N_("es96.kb.total"), change=N_("es96.kb.growth"), doc="ingest"),
+    "data_streams.lifecycle.minimum.enabled": S(
+        "true", "dynamic", "cluster", N_("es96.kb.lc"), change=N_("es96.kb.off"), doc="minimum"),
     # ------------------------------------------------------------ cluster: shard allocation
     "cluster.routing.allocation.enable": S(
         "all", "dynamic", "cluster", N_("settings_kb._.02"),
@@ -561,7 +571,7 @@ def _recovery_default(node):
 
 # Index modes whose default codec is best_compression (IndexMode.getDefaultCodec in the Elasticsearch source):
 # logsdb, and the columnar modes added in 9.5 (tech preview). standard, time_series, lookup and vectordb_document use the default (LZ4).
-BEST_COMPRESSION_MODES = ("logsdb", "columnar", "logsdb_columnar")
+BEST_COMPRESSION_MODES = ("logsdb", "columnar", "logsdb_columnar", "vectordb_columnar")
 
 
 def default_for(key, ctx=None, node=None, index=None):
@@ -580,7 +590,7 @@ def default_for(key, ctx=None, node=None, index=None):
     membership when the mapping is not in the bundle) and 5gb otherwise.
     cluster.routing.allocation.allow_rebalance: always from 8.16 with the desired_balance allocator, indices_all_active before
     8.16 or when a node sets cluster.routing.allocation.type: balanced.
-    index.queries.cache.enabled: false for the columnar and logsdb_columnar modes (9.5), true otherwise.
+    index.queries.cache.enabled: false for the columnar and logsdb_columnar modes (9.5), true otherwise, including vectordb_columnar.
     index.mapping.total_fields.ignore_dynamic_beyond_limit: true for logsdb and logsdb_columnar indices created on index version
     8_519_0_00 up to (not including) 9_000_0_00, or 9_001_0_00 and later (MapperService); false otherwise.
     All taken from the Elasticsearch source of the matching versions.

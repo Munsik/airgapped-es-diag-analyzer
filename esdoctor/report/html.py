@@ -8,6 +8,7 @@ import html as _h
 import json
 
 from ..i18n import T, get_lang
+from ..basis import ALL, label as basis_label
 from .. import bottleneck as btl
 from ..model import Severity, category_label
 from ..util import truncate
@@ -94,6 +95,33 @@ tbody tr:nth-child(even){background:#fafbfb}
 .src a{color:var(--info)}
 footer{margin-top:48px;padding-top:16px;border-top:1px solid var(--line);
   color:var(--muted);font-size:12px}
+.scope{margin:-8px 0 24px;padding:15px 18px;border-left:4px solid var(--info);background:var(--info-bg)}
+.scope.limited{border-color:var(--warn);background:var(--warn-bg)}
+.scope h2{border:0;padding:0;margin:0 0 4px;font-size:14px}
+.scope p{margin:2px 0;font-size:13px}
+.scope a{display:inline-block;color:var(--info);margin:8px 18px 0 0;font-weight:600}
+.nav select,.nav input{font:inherit;font-size:13px;padding:5px 8px;color:inherit;background:var(--surface);
+  border:1px solid var(--line);border-radius:4px;max-width:100%}
+.nav input{flex:1 1 210px;min-width:0}
+.nav select{cursor:pointer}
+#fcount{font-size:13px;color:var(--muted)}
+#empty{padding:24px;text-align:center;background:var(--surface)}
+summary span{color:var(--info);font-weight:600}
+:focus-visible{outline:3px solid var(--info);outline-offset:2px}
+.f,.scope,.facts strong,.sub{overflow-wrap:anywhere}
+h2[data-cat],.f{scroll-margin-top:var(--nav-height,160px)}
+@media (max-width:760px){
+  .wrap{padding:20px 14px 48px}
+  .nav{position:static;gap:6px}
+  .nav button{padding:6px 9px}
+  .nav .sep{width:100%;height:0}
+  .facts div{min-width:0;flex:1 1 42%}
+  .f{padding:14px}
+  .scroll table{min-width:620px}
+  .scroll .matrix{min-width:1030px}
+  .scope{padding:12px}
+  h2 small{display:block;margin:4px 0 0}
+}
 @media print{
   .nav{display:none} .f{break-inside:avoid} body{background:#fff}
   details>summary{display:none} details{display:block}
@@ -106,6 +134,18 @@ JS = """
 (function(){
   var level='all', cat='all', q='';
   var qi=document.getElementById('fq');
+  var basis=document.getElementById('basis');
+  var nav=document.querySelector('.nav');
+  function offset(){
+    var h=getComputedStyle(nav).position==='sticky' ? nav.offsetHeight : 0;
+    document.documentElement.style.setProperty('--nav-height',(h+12)+'px');
+  }
+  window.addEventListener('resize',offset);
+  function reset(){
+    level='all'; cat='all'; q=''; qi.value=''; basis.value='all'; apply();
+  }
+  document.getElementById('reset').addEventListener('click',reset);
+  basis.addEventListener('change',apply);
   var lb=document.querySelectorAll('.nav button[data-level]');
   var cb=document.querySelectorAll('.nav button[data-cat]');
   function apply(){
@@ -114,18 +154,31 @@ JS = """
       var s=el.getAttribute('data-sev'), c=el.getAttribute('data-cat');
       var okL = level==='all' || s===level || (level==='act' && (s==='CRITICAL'||s==='WARNING'));
       var okC = cat==='all' || c===cat;
+      var okB = basis.value==='all' || basis.value===el.dataset.basis;
       var okQ = true;
+      var det = el.querySelector('details');
+      if(det && det.hasAttribute('data-auto')){
+        det.open = det.dataset.auto==='open';
+        det.removeAttribute('data-auto');
+        det.querySelector('summary span').textContent='';
+      }
       var trs = el.querySelectorAll('tbody tr');
       if(q){
         var head = (el.querySelector('h3')||el).textContent + ' ' + ((el.querySelector('dl')||{}).textContent||'');
+        head += ' ' + ((el.querySelector('.src')||{}).textContent||'');
         var hit = 0;
         trs.forEach(function(tr){ var m = tr.textContent.toLowerCase().indexOf(q) >= 0; tr.style.display = m ? '' : 'none'; if(m){hit++;} });
         if(!hit){ trs.forEach(function(tr){tr.style.display='';}); }
+        if(hit && det){
+          det.dataset.auto=det.open?'open':'closed';
+          det.open=true;
+          det.querySelector('summary span').textContent=' · '+_T.matches.replace('%d',hit);
+        }
         okQ = hit > 0 || head.toLowerCase().indexOf(q) >= 0;
       } else {
         trs.forEach(function(tr){tr.style.display='';});
       }
-      var show = okL && okC && okQ;
+      var show = okL && okC && okQ && okB;
       el.style.display = show ? '' : 'none';
       if(show){shown++;}
     });
@@ -136,6 +189,8 @@ JS = """
     });
     lb.forEach(function(b){b.setAttribute('aria-pressed', b.dataset.level===level);});
     cb.forEach(function(b){b.setAttribute('aria-pressed', b.dataset.cat===cat);});
+    document.getElementById('empty').hidden=shown!==0;
+    offset();
     var fc=document.getElementById('fcount'); if(fc){fc.textContent=_T.shown.replace('%d',shown);}
   }
   if(qi){qi.addEventListener('input',function(){q=qi.value.trim().toLowerCase();apply();});}
@@ -145,7 +200,7 @@ JS = """
     if(first){first.scrollIntoView({behavior:'smooth',block:'start'});}});});
   document.querySelectorAll('a[data-jump]').forEach(function(a){
     a.addEventListener('click',function(ev){
-      ev.preventDefault(); level='all'; cat='all'; q=''; if(qi){qi.value='';} apply();
+      ev.preventDefault(); reset();
       var t=document.getElementById(a.getAttribute('data-jump'));
       if(t){t.scrollIntoView({behavior:'smooth',block:'center'}); t.style.outline='2px solid #15181b';
         setTimeout(function(){t.style.outline='';},1500);}
@@ -183,7 +238,7 @@ def _bar(value, warn, crit, suffix="%", scale=100.0, label=None):
 
 
 def render(result):
-    f = result.facts()
+    f = result.display_facts()
     c = result.counts
     o = []
     o.append("<!DOCTYPE html><html lang='%s'><head><meta charset='utf-8'>" % get_lang())
@@ -224,6 +279,18 @@ def render(result):
     ]:
         o.append("<div><span>%s</span><strong>%s</strong></div>" % (e(label), e(val)))
     o.append("</div></header>")
+
+    scope = result.scope
+    limited = scope["skipped"] or result.errors or scope["only_modules"] or scope["es96_checks_withheld"]
+    o.append("<section class='scope%s'><h2>%s</h2>" % (" limited" if limited else "", e(T("scope.title"))))
+    for line in result.scope_lines():
+        o.append("<p>%s</p>" % e(line))
+    o.append("<a href='#filters'>%s</a>" % e(T("scope.findings")))
+    if scope["skipped"]:
+        o.append("<a href='#skipped'>%s</a>" % e(T("scope.skipped")))
+    if result.errors:
+        o.append("<a href='#errors'>%s</a>" % e(T("scope.errors")))
+    o.append("</section>")
 
     # ---------- Bottleneck summary ----------
     rows = result.bottleneck()
@@ -342,12 +409,19 @@ def render(result):
     for fd in result.by_severity():
         if fd.category not in cats:
             cats.append(fd.category)
+    o.append("<div id='filters'></div>")
     o.append(T("report.html.render.36"))
     for cat in cats:
         o.append("<button data-cat='%s'>%s</button>" % (e(category_label(cat)), e(category_label(cat))))
-    o.append("<input id='fq' type='search' placeholder='%s' aria-label='%s' style='margin-left:8px;padding:4px 8px;border:1px solid var(--line);border-radius:6px;font:inherit;font-size:13px;min-width:200px;background:var(--surface);color:inherit'>"
+    o.append("<span class='sep'></span><select id='basis' aria-label='%s'><option value='all'>%s</option>"
+             % (e(T("html.basis")), e(T("html.allbasis"))))
+    for key in ALL:
+        o.append("<option value='%s'>%s</option>" % (key, e(basis_label(key))))
+    o.append("</select><input id='fq' type='search' placeholder='%s' aria-label='%s'>"
              % (e(T("html.filter.placeholder")), e(T("html.filter.placeholder"))))
-    o.append("<span id='fcount' style='color:var(--muted);font-size:12px;margin-left:auto'></span></div>")
+    o.append("<button id='reset'>%s</button><span id='fcount' role='status' aria-live='polite'></span></div>"
+             % e(T("html.reset")))
+    o.append("<p id='empty' hidden>%s</p>" % e(T("html.empty")))
 
     # ---------- Findings ----------
     cur = None
@@ -358,7 +432,7 @@ def render(result):
             o.append(T("report.html.render.37")
                      % (e(category_label(cur)), _cat_id(category_label(cur)), e(category_label(cur)), n_cat))
         cls = _CLS[fd.severity]
-        o.append("<div class='f %s' data-sev='%s' data-cat='%s' id='%s'>" % (cls, fd.severity, e(category_label(fd.category)), e(fd.id)))
+        o.append("<div class='f %s' data-sev='%s' data-basis='%s' data-cat='%s' id='%s'>" % (cls, fd.severity, e(fd.basis_id), e(category_label(fd.category)), e(fd.id)))
         o.append("<h3><span class='tag %s'>%s</span>%s<span class='rid'>%s · %s</span></h3>"
                  % (cls, Severity.label(fd.severity), e(fd.title), e(fd.basis or ""), e(fd.id)))
         o.append("<dl>")
@@ -373,7 +447,7 @@ def render(result):
         o.append("</dl>")
         if fd.evidence and fd.evidence.get("rows"):
             opened = " open" if fd.severity == Severity.CRITICAL else ""
-            o.append(T("report.html.render.42")
+            o.append(T("report.html.render.42").replace("</summary>", "<span></span></summary>")
                      % (opened, len(fd.evidence["rows"])))
             o.append(_table(fd.evidence))
             o.append("</div></details>")
@@ -385,6 +459,7 @@ def render(result):
 
     skipped = getattr(result.ctx, "skipped_rules", [])
     if skipped:
+        o.append("<div id='skipped' style='scroll-margin-top:var(--nav-height)'></div>")
         o.append(T("report.html.render.44") % len(skipped))
         o.append(T("report.html.render.45"))
         o.append("<div class='scroll'>")
@@ -393,6 +468,7 @@ def render(result):
         o.append("</div>")
 
     if result.errors:
+        o.append("<div id='errors' style='scroll-margin-top:var(--nav-height)'></div>")
         o.append(T("report.html.render.48") % len(result.errors))
         o.append(T("report.html.render.49"))
         o.append(T("report.html.render.50"))
@@ -405,7 +481,8 @@ def render(result):
 
     o.append(T("report.html.render.52"))
     o.append(T("report.html.render.53"))
-    o.append("</div><script>var _T={shown:%s};%s</script></body></html>" % (json.dumps(T("html.shown"), ensure_ascii=False), JS))
+    labels = {"shown": T("html.shown"), "matches": T("html.matches")}
+    o.append("</div><script>var _T=%s;%s</script></body></html>" % (json.dumps(labels, ensure_ascii=False), JS))
     return "\n".join(o)
 
 

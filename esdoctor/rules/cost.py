@@ -238,12 +238,15 @@ def _drain_after_ms(ctx, name):
 
     ILM: rollover max_age (0 when the rollover has no age condition) plus the min_age of the first phase after hot (min_age counts
     from the rollover). Data stream lifecycle: the shorter of the retention and frozen_after."""
-    pol = ctx.index_setting(name, "index.lifecycle.name")
+    pol = ctx.ilm_policy_of(name)
     if not pol:
         if ctx.dlm_managed(name):
             ds = ctx.stream_of(name) or {}
             lc = ((ds.get("failure_store") or {}).get("lifecycle") if name.startswith(".fs-") else ds.get("lifecycle")) or {}
-            vals = [parse_time_ms(lc.get(k)) for k in ("data_retention", "effective_retention", "frozen_after")]
+            if not isinstance(lc, dict):
+                return None
+            retention = lc.get("effective_retention", lc.get("data_retention"))
+            vals = [parse_time_ms(v) for v in (retention, lc.get("frozen_after"))]
             vals = [v for v in vals if v is not None and v >= 0]
             return min(vals) if vals else None
         return None
@@ -401,7 +404,7 @@ def r_ingest_headroom(ctx):
         impact=T("rules.cost.r_ingest_headroom.03"),
         recommend=T("rules.cost.r_ingest_headroom.04"),
         evidence=table([T("rules.cost.r_ingest_headroom.05"), T("rules.cost.r_ingest_headroom.06")], top),
-        refs=[D_TIERS], source="settings.json / indices_stats.json / nodes_stats.json")]
+        refs=[D_TIERS], source="settings.json / indices_stats.json / nodes_stats.json / commercial/data_stream.json / commercial/ilm_explain.json / commercial/ilm_policies.json")]
 
 
 DS_TYPES = ("logs", "metrics", "traces", "synthetics")

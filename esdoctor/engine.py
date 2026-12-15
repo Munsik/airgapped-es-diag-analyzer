@@ -12,7 +12,7 @@ from .context import Context
 from .i18n import T
 from .loader import Bundle
 from .model import Severity, category_label
-from .rules import all_rules, missing_inputs
+from .rules import ES96_RULES, all_rules, missing_inputs
 from .thresholds import merge
 from .util import dig, fmt_bytes, num, items
 
@@ -32,18 +32,39 @@ class Result(object):
                                       Severity.INFO, Severity.OK)}
         for f in list(findings) + self.hidden_ok:
             self.counts[f.severity] = self.counts.get(f.severity, 0) + 1
+        self.scope = self._scope()
         self.grade_id = self._grade()
         self.grade = T("grade." + self.grade_id)
 
+    def _scope(self):
+        ctx = self.ctx
+        skipped = len(getattr(ctx, "skipped_rules", []))
+        completed = getattr(ctx, "completed_rules", 0)
+        failed = getattr(ctx, "failed_rules", 0)
+        return {"selected": completed + skipped + failed, "completed": completed,
+                "skipped": skipped, "failed": failed, "only_modules": sorted(getattr(ctx, "only_modules", None) or []),
+                "es96_checks_withheld": ctx.es96_withheld, "es96_checks_enabled": ctx.es96}
+
+    def scope_lines(self):
+        s = self.scope
+        lines = [T("scope.summary") % (s["completed"], s["selected"], s["skipped"], s["failed"]), T("scope.note")]
+        if s["only_modules"]:
+            lines.append(T("scope.limited") + " " + ", ".join(s["only_modules"]))
+        if s["es96_checks_withheld"]:
+            lines.append(T("scope.mixed"))
+        elif self.ctx.version_tuple[:2] == (9, 6):
+            lines.append(T("scope.versions"))
+        return lines
+
     def _grade(self):
-        """Grade id, decided only by the number of critical and warning findings. No weighted score is used
+        """Keep incomplete checks distinct from a clean result. No weighted score is used
         (such a formula would be arbitrary, with no official basis)."""
         if self.counts[Severity.CRITICAL] > 0:
             return "action"
-        if self.counts[Severity.WARNING] >= 5:
-            return "review"
-        if self.counts[Severity.WARNING] > 0:
-            return "fair"
+        if self.counts[Severity.WARNING]:
+            return "review" if self.counts[Severity.WARNING] >= 5 else "fair"
+        if self.errors or self.scope["skipped"] or self.scope["only_modules"] or self.scope["es96_checks_withheld"]:
+            return "partial"
         return "good"
 
     # Health check areas, in reading order of the report
@@ -214,6 +235,10 @@ class Result(object):
             "top_indices": top_indices,
         }
 
+    def display_facts(self):
+        """Preserve JSON nulls and show a dash for unknown display values."""
+        return {k: "-" if v is None else v for k, v in self.facts().items()}
+
     def to_dict(self):
         return {
             "summary": {
@@ -221,6 +246,7 @@ class Result(object):
                 "grade_id": self.grade_id,
                 "counts": self.counts,
             },
+            "scope": self.scope,
             "facts": self.facts(),
             "areas": self.area_summary(),
             "bottleneck": [dict((k, r[k]) for k in ("id", "question", "state", "verdict_id", "verdict", "basis", "causes", "next"))
@@ -254,8 +280,13 @@ CORE_FILES = ("cluster_health.json", "nodes_stats.json", "nodes.json")
 
 def _run_rules(ctx, only=None, skip_ok=False):
     findings, errors, skipped = [], [], []
+    ctx.completed_rules = 0
+    ctx.excluded_rules = []
     for module_name, fn in all_rules():
         if only and module_name not in only:
+            continue
+        if fn in ES96_RULES and not ctx.es96:
+            ctx.excluded_rules.append("%s.%s" % (module_name, fn.__name__))
             continue
         miss = missing_inputs(ctx.b, fn)
         if miss:
@@ -267,11 +298,13 @@ def _run_rules(ctx, only=None, skip_ok=False):
             errors.append({"rule": "%s.%s" % (module_name, fn.__name__),
                            "error": traceback.format_exc(limit=3)})
             continue
+        ctx.completed_rules += 1
         for f in res:
             if skip_ok and f.severity == Severity.OK:
                 continue
             f.rule = "%s.%s" % (module_name, fn.__name__)
             findings.append(f)
+    ctx.failed_rules = len(errors)
     ctx.skipped_rules = skipped
     findings.extend(_version_findings(ctx))
     return findings, errors
@@ -350,8 +383,8 @@ def analyze(path, thresholds=None, only=None, skip_ok=False, baseline=None, bund
         base_ctx = earlier[-1]
         base_findings, base_errors = _run_rules(base_ctx, only, True)
         # a rule that did not run (input missing, or it failed) on either bundle cannot tell new from resolved
-        not_run = [s["rule"] for s in (getattr(ctx, "skipped_rules", None) or [])] + [e["rule"] for e in errors]
-        base_not_run = [s["rule"] for s in (getattr(base_ctx, "skipped_rules", None) or [])] + [e["rule"] for e in base_errors]
+        not_run = ctx.excluded_rules + [s["rule"] for s in (getattr(ctx, "skipped_rules", None) or [])] + [e["rule"] for e in errors]
+        base_not_run = base_ctx.excluded_rules + [s["rule"] for s in (getattr(base_ctx, "skipped_rules", None) or [])] + [e["rule"] for e in base_errors]
         try:
             diff_summary, diff_findings = diff_mod.compare(
                 base_ctx, ctx, t, base_findings, findings, errors, not_run, base_not_run)

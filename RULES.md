@@ -8,12 +8,12 @@
 
 | Item | Value |
 | --- | --- |
-| Tool version | esdoctor 0.14.3 |
-| Elasticsearch baseline version | 9.5 |
-| Official docs checked | 2026-10 |
+| Tool version | esdoctor 0.15.0 |
+| Elasticsearch baseline version | 9.6 |
+| Official docs checked | 2026-12 |
 | Validated on real bundles | 9.4.4 (ECH, 3 nodes, single tier) / 9.5.3 (ECH, 14 nodes, hot/warm/cold/frozen), api mode |
 | Field-tested | Tuned for false positives and false negatives on a 9.5.3 multi-tier bundle. Compared file and field structure. Verified memory use on large bundles (cluster_state 190 MB, mapping 178 MB). |
-| Validated collection modes | Validated in api mode only. local and remote modes (including server logs and OS command output) may need further verification. |
+| Validated collection modes | Real bundles from api and single-node local mode. For 9.6.0 only synthetic bundles were tested. Remote and multi-node local modes remain unverified. |
 | Minimum supported version | 8.0 (older versions work only for the APIs that exist in them) |
 
 ### Version-specific rules
@@ -30,6 +30,7 @@
 | 9.1 | VEC-002 | float vectors with 384 or more dimensions default to bbq_hnsw |
 | 9.2 | VEC-003 | index.mapping.exclude_source_vectors is enabled by default |
 | 9.5 | SET-006, DISK-006, DISK-007, IDX-013, PERF-008, OPS-007 | Merge policy defaults change (segments_per_tier 8, floor_segment 16mb, max_merge_at_once 16). The columnar and logsdb_columnar modes default to best_compression and synthetic _source, vectordb_document sets index.store.preload itself, and monitoring plugin collection is announced for removal in 10.0 |
+| 9.6 | ILM-003, ILM-010, ING-003, IDX-016, SNP-008, LOG-001, COST-004, OVS-002 | Check lookup exclusions, minimum lifecycle, ingest pipeline counts and deprecated settings. Check the PEK log message on 9.6.0 only. |
 
 If the analyzed cluster is newer than the baseline version, the report shows `VER-001`.
 
@@ -56,7 +57,7 @@ Each rule declares the input files it needs (`REQUIRES` in `esdoctor/rules/__ini
 - [Official guidance baselines (settings, shards, performance, disk, vectors)](#official-guidance-baselines-settings-shards-performance-disk-vectors): 25 rules
 - [Hot spots and balancing](#hot-spots-and-balancing): 7 rules
 - [Storage cost](#storage-cost): 6 rules
-- [Operations and security](#operations-and-security): 9 rules
+- [Operations and security](#operations-and-security): 13 rules
 - [Mappings, ILM policies, cluster coordination, detailed stats](#mappings-ilm-policies-cluster-coordination-detailed-stats): 18 rules
 - [Runtime (hot threads, logs)](#runtime-hot-threads-logs): 2 rules
 - [OS settings (syscalls/ in local and remote mode)](#os-settings-syscalls-in-local-and-remote-mode): 1 rule
@@ -1045,7 +1046,7 @@ under oversharding_target_shard_gb (official upper bound 50GB). Excess shards = 
 Excess shard total >= oversharding_excess_warn or share of all shards >= oversharding_excess_ratio_warn → Warning;
 any other indices in scope → Info.
 
-### OVS-002: Too many rollovers in data streams (small backing indices piling up)
+### OVS-002: Data streams with small backing shards
 
 | Item | Details |
 | --- | --- |
@@ -1059,17 +1060,7 @@ any other indices in scope → Info.
 
 **Decision logic**
 
-Checks whether a data stream rolls over too often and small backing indices pile up.
-
-Excluding the write index and partial (frozen) mounted backing indices (whose size is the cache size), if there are
-ds_min_backing_indices or more backing indices and the median size per primary shard is
-below ds_small_backing_shard_gb, the data stream is listed. When its ILM rollover has no size or document condition
-(max_primary_shard_size, max_size, max_docs, max_primary_shard_docs) the cause is rollover on age alone → Warning. When such a
-condition exists (the built-in logs@lifecycle and metrics@lifecycle policies, and data stream lifecycle, roll over at 50GB per
-primary shard) the stream simply receives little data → Info, and the advice is a longer max_age or fewer data streams. A stream
-whose next generation is managed by data stream lifecycle is judged by the lifecycle; when the policy or its rollover action is
-not in the bundle, or the stream has neither ILM nor lifecycle, the cause is shown as unknown or no automatic rollover (Info).
-Data streams Elasticsearch manages for itself (ilm-history-*) are skipped.
+Skip the write index, partial mounts and internal streams. At least ds_min_backing_indices measured backing indices with median primary size below ds_small_backing_shard_gb give Info. ILM max_age without a size or document maximum gives Warning. Use next_generation_managed_by to identify data stream lifecycle. The actual trigger cannot be inferred from shard size.
 
 ### OVS-003: User shard size distribution
 
@@ -1278,7 +1269,7 @@ Official: from 9.0, logsdb is set automatically on new logs-*-* data streams. Da
 upgrade from 8.x, including integration and APM streams, are not switched. Data streams set to time_series, or to the
 columnar or logsdb_columnar modes added in 9.5, are skipped, and so are bundles without settings.json and data_stream.json index_mode, where the mode cannot be determined.
 The switch is cluster.logsdb.enabled: it defaults to false when logs data existed before 9.0 (logsdb.prior_logs_usage),
-and while it is false even new logs-*-* indices stay standard. Its value is shown when the bundle reports it.
+and while it is false even new logs-*-* indices stay standard. Its value is shown when the bundle reports it. vectordb_columnar is excluded as well.
 
 ### SHD-009: Too many indices for the master node heap
 
@@ -1448,7 +1439,7 @@ Searchable snapshot mounts are skipped (0 replicas by design).
 
 Info if any index has index.store.preload set; Warning if the count is > preload_index_count_warn.
 
-vectordb_document indices (9.5) get index.store.preload for their vector files automatically, so that exact value is not listed.
+vectordb_document and vectordb_columnar indices get index.store.preload for their vector files automatically, so that exact value is not listed.
 
 ### PERF-009: Data path on a network filesystem
 
@@ -1485,7 +1476,7 @@ User indices with primary store >= codec_check_min_bytes and index.codec left at
 Index modes whose default codec is best_compression are excluded: logsdb, and the columnar and logsdb_columnar modes added in 9.5
 (official logsdb docs, and IndexMode in the Elasticsearch source). standard, time_series and vectordb_document indices default to
 the LZ4 codec. Searchable snapshot mounts are skipped (their settings come from the snapshot and cannot change), and so are
-indices without a stored _source (synthetic or time_series, where the codec mostly affects little stored data).
+indices without a stored _source (synthetic or time_series, where the codec mostly affects little stored data). vectordb_columnar also defaults to best_compression.
 
 ### DISK-007: Indices with _source disabled
 
@@ -1509,7 +1500,7 @@ modes), are listed as Info: the returned _source is rebuilt, not the original. s
 When the setting is absent the index mode decides (from 8.17, IndexMode.defaultSourceMode in the source): logsdb, time_series and
 the 9.5 columnar modes default to synthetic. Without a license that allows synthetic source, ES writes mode: stored into the
 index settings, so an absent setting on those modes means synthetic. The older mapping form "_source": {"mode": "synthetic"} is
-counted too. System indices are skipped.
+counted too. System indices are skipped. vectordb_columnar also defaults to synthetic.
 
 ### MAP-003: Index templates without dynamic mapping control
 
@@ -1814,7 +1805,7 @@ suggests it is larger than the data it holds. Needs at least two non-frozen tier
 | Possible severities | Warning, Info |
 | Thresholds | `disk_projection_days_warn` = 30 ([Tool])<br>`ingest_window_days` = 7 ([Tool] Days of recent indices used to estimate daily ingest volume) |
 | Required input | (settings.json) and (indices_stats.json) and (nodes_stats.json) |
-| Source files | settings.json / indices_stats.json / nodes_stats.json |
+| Source files | settings.json / indices_stats.json / nodes_stats.json / commercial/data_stream.json / commercial/ilm_explain.json / commercial/ilm_policies.json |
 | References | [Data tiers](https://www.elastic.co/docs/manage-data/lifecycle/data-tiers) |
 
 **Decision logic**
@@ -1887,6 +1878,69 @@ size_idle_heap_pct and disk below size_idle_disk_pct (disk not used for frozen),
 
 ## Operations and security
 
+### ILM-010: Minimum lifecycle for the next generation
+
+| Item | Details |
+| --- | --- |
+| Function | `ops.r_minimum_lifecycle` |
+| Evidence basis | Reported fact |
+| Possible severities | Info |
+| Thresholds | `top_n` = 15 ([Tool] Maximum rows in an evidence table) |
+| Required input | (data_stream.json) |
+| Source files | commercial/data_stream.json |
+| References | [Minimum lifecycle](https://www.elastic.co/docs/manage-data/lifecycle/data-stream/dlm-minimum-lifecycle) |
+
+**Decision logic**
+
+9.6+ (ILM-010). Report streams with minimum_lifecycle_enabled=true, no explicit lifecycle and next_generation_managed_by=Data stream lifecycle. This describes the next generation only.
+
+### ING-003: Ingest pipeline count and creation limit
+
+| Item | Details |
+| --- | --- |
+| Function | `ops.r_pipeline_limit` |
+| Evidence basis | Official |
+| Possible severities | Warning, Info |
+| Required input | (pipelines.json) |
+| Source files | pipelines.json / cluster_settings.json / cluster_settings_defaults.json / nodes.json |
+| References | [Ingest settings](https://www.elastic.co/docs/reference/elasticsearch/configuration-reference/ingest-settings) |
+
+**Decision logic**
+
+9.6+ (ING-003). Pipeline count at or above the observed limit gives a Warning. Comparison against the published default alone gives Info. No byte estimates.
+
+### IDX-016: Deprecated index.number_of_routing_shards
+
+| Item | Details |
+| --- | --- |
+| Function | `ops.r_routing_deprecation` |
+| Evidence basis | Reported fact |
+| Possible severities | Info |
+| Thresholds | `top_n` = 15 ([Tool] Maximum rows in an evidence table) |
+| Required input | (settings.json) |
+| Source files | settings.json |
+| References | [Elasticsearch 9.6.0 deprecations](https://www.elastic.co/docs/release-notes/elasticsearch/deprecations)<br>[General index settings](https://www.elastic.co/docs/reference/elasticsearch/index-settings/index-modules) |
+
+**Decision logic**
+
+9.6+ (IDX-016). Show index.number_of_routing_shards in settings on user indices, excluding defaults and mounted snapshots. No inference about routing on an existing index.
+
+### SNP-008: Deprecated S3 option disable_chunked_encoding
+
+| Item | Details |
+| --- | --- |
+| Function | `ops.r_s3_deprecation` |
+| Evidence basis | Reported fact |
+| Possible severities | Info |
+| Thresholds | `top_n` = 15 ([Tool] Maximum rows in an evidence table) |
+| Required input | (repositories.json or nodes.json) |
+| Source files | repositories.json / nodes.json |
+| References | [Elasticsearch 9.6.0 deprecations](https://www.elastic.co/docs/release-notes/elasticsearch/deprecations) |
+
+**Decision logic**
+
+9.6+ (SNP-008). Show explicit disable_chunked_encoding values in S3 repository settings or s3.client.<name> settings, including false.
+
 ### OPS-007: Monitoring setup needs checking
 
 | Item | Details |
@@ -1921,7 +1975,7 @@ removed in 10.0 (official deprecations).
 
 **Decision logic**
 
-license.status != active → Critical. A trial license (30 days at most) → Warning while it runs. Time to expiry <= license_expiry_days_crit days → Critical, <= warn days → Warning, otherwise OK. The reference time is the bundle collection time.
+license.status != active → Critical. A trial license (30 days at most) → Warning while it runs. Time to expiry <= license_expiry_days_crit days → Critical, <= warn days → Warning, otherwise OK. The reference time is the bundle collection time. Missing license status produces no finding.
 
 ### SNP-001, SNP-002, SNP-007, SNP-003, SNP-004, SNP-006, SNP-005: No snapshot repository configured
 
@@ -1932,7 +1986,7 @@ license.status != active → Critical. A trial license (30 days at most) → War
 | Evidence basis | Reported fact / Tool threshold |
 | Possible severities | Critical, Warning, Info, OK |
 | Thresholds | `snapshot_age_hours_crit` = 168 ([Tool] 7 days)<br>`snapshot_age_hours_warn` = 36 ([Tool] Age of the latest snapshot)<br>`snapshot_failed_warn` = 1 ([Tool])<br>`top_n` = 15 ([Tool] Maximum rows in an evidence table) |
-| Required input | (repositories.json or snapshot.json) |
+| Required input | (repositories.json or snapshot.json or slm_policies.json or slm_stats.json or slm_status.json) |
 | Source files | commercial/slm_policies.json / commercial/slm_stats.json / commercial/slm_status.json / repositories.json / snapshot.json |
 
 **Decision logic**
@@ -1949,11 +2003,11 @@ No repository and no snapshot → Critical (SNP-001; skipped when repositories.j
 | Possible severities | Critical, Warning, Info |
 | Thresholds | `top_n` = 15 ([Tool] Maximum rows in an evidence table) |
 | Required input | (ilm_explain.json or ilm_status.json) |
-| Source files | commercial/ilm_explain.json / commercial/ilm_status.json |
+| Source files | commercial/ilm_explain.json / commercial/ilm_explain.json / settings.json / commercial/data_stream.json / indices_stats.json / commercial/ilm_status.json |
 
 **Decision logic**
 
-ILM operation_mode != RUNNING → Warning (ILM-001). ilm_explain with step=ERROR or a failed_step → Critical if a rollover-related step failed, otherwise (delete, shrink or migrate steps, failure to delete a write index, etc.) Warning (ILM-002). User indices without ILM (managed=false) and primary > 10GB → Info (ILM-003); indices managed by data stream lifecycle are not counted as unmanaged. A rollover-step error on an index that is no longer written (rolled over) is Warning, not Critical.
+ILM operation_mode != RUNNING → Warning (ILM-001). ilm_explain with step=ERROR or a failed_step → Critical if a rollover-related step failed, otherwise (delete, shrink or migrate steps, failure to delete a write index, etc.) Warning (ILM-002). User indices without ILM (managed=false) and primary > 10GB → Info (ILM-003); indices managed by data stream lifecycle are not counted as unmanaged. A rollover-step error on an index that is no longer written (rolled over) is Warning, not Critical. From 9.6, ILM-003 excludes lookup indices.
 
 ### ML-001, ML-002: Transforms in failed state
 
@@ -2130,31 +2184,22 @@ Fields with index: false have no HNSW graph and are skipped, as are fields witho
 (index version 8_500_0_00), where dense_vector was not indexed by default. Below 8.12 no quantized type exists, so nothing is rated.
 This backs up the template-based rule (VEC-002) with the actual indices.
 
-### ILM-004, ILM-005, ILM-007, ILM-006: ILM policies that roll over without a size condition
+### ILM-004, ILM-005, ILM-007, ILM-006: ILM policies without a rollover size limit
 
 | Item | Details |
 | --- | --- |
 | Function | `deep.r_ilm_policies` |
-| Findings | ILM-004 ILM policies that roll over without a size condition / ILM-005 Rollover shard size condition above the recommended maximum / ILM-007 max_primary_shard_docs set above the built-in limit / ILM-006 ILM policies without a delete phase |
+| Findings | ILM-004 ILM policies without a rollover size limit / ILM-005 Rollover shard size condition above the recommended maximum / ILM-007 max_primary_shard_docs set above the built-in limit / ILM-006 ILM policies without a delete phase |
 | Evidence basis | Official / Reported fact |
 | Possible severities | Warning, Info |
 | Thresholds | `ilm_implicit_max_shard_docs` = 200,000,000 ([Official] Rollover always runs at 200M docs per shard; higher values have no effect)<br>`ilm_rollover_max_shard_gb` = 50 ([Official] Recommended upper bound for shard size at rollover)<br>`top_n` = 15 ([Tool] Maximum rows in an evidence table) |
 | Required input | (ilm_policies.json) |
-| Source files | commercial/ilm_policies.json |
+| Source files | commercial/ilm_policies.json / commercial/data_stream.json / commercial/ilm_explain.json / settings.json |
 | References | [Rollover (ILM)](https://www.elastic.co/docs/reference/elasticsearch/index-lifecycle-actions/ilm-rollover)<br>[Size your shards](https://www.elastic.co/docs/deploy-manage/production-guidance/optimize-performance/size-shards) |
 
 **Decision logic**
 
-Rollover and delete configuration of the ILM policies used by user indices.
-
-No max_primary_shard_size (or max_size) in the hot rollover → Warning (ILM-004): the official recommendation is rollover by shard size,
-and max_age alone leaves small indices piling up depending on the ingest rate (a cause of OVS-002). A policy used by a data stream
-with no rollover action at all is listed in ILM-004 too: that data stream never rolls over, its write index grows without limit and
-the delete phase fails on it while older backing indices exist (or deletes the whole stream when it is the only one). Data streams
-managed by data stream lifecycle are not counted as users of the policy here. max_primary_shard_size > 50GB → Warning (ILM-005).
-No delete phase → Info (ILM-006, unlimited retention). Elastic-managed policies (_meta.managed=true) are checked like the others and marked "(Elastic managed)" in the table.
-max_primary_shard_docs above 200,000,000 → Info (ILM-007): from 8.8 rollover always runs at 200M documents per shard, so a higher
-value has no effect (official). Before 8.8 there is no such implicit condition, so ILM-007 is not raised.
+Check ILM users after excluding indices managed by data stream lifecycle and lookup indices from 9.6. Count stream names only when the next manager is not explicitly DLM or Unmanaged. ILM-004 flags missing size conditions or streams without a rollover action. ILM-005 flags max_primary_shard_size above ilm_rollover_max_shard_gb. ILM-006 reports no delete phase. The bundle cannot rule out external jobs. From 8.8, ILM-007 checks max_primary_shard_docs above the implicit 200M limit.
 
 ### ILM-008, ILM-009: Not enough free disk for force merge
 
@@ -2415,13 +2460,13 @@ Threads below 0.5% CPU are ignored for cause counting when any busier thread exi
 | Function | `runtime.r_logs` |
 | Findings | LOG-001 Error patterns found in server logs / LOG-000 Diagnostics bundle without server logs |
 | Evidence basis | Reported fact |
-| Possible severities | Info, OK |
+| Possible severities | Warning, Info, OK |
 | Thresholds | `log_scan_bytes` = 8MiB ([Tool] Bytes scanned per log file (from the end))<br>`top_n` = 15 ([Tool] Maximum rows in an evidence table) |
 | Source files | diagnostics.log / logs/ / manifest.json |
 
 **Decision logic**
 
-No logs/ directory → Info (LOG-000). If the bundle was collected in local/remote mode and diagnostics.log shows that the tool failed to match the target node, that failure is reported as the cause of the missing logs; otherwise the finding says the bundle has no server logs. If logs exist, scans only the last log_scan_bytes of each file, up to 40 files (gc.log* and duplicate _server.json excluded), for fixed patterns (OOM, long old GC, master not discovered, CircuitBreaking, rejected execution, watermark exceeded, node disconnected, mapping parse errors, etc.). The finding takes the highest severity among the detected patterns (LOG-001); none detected → OK.
+No logs/ directory → Info (LOG-000). If the bundle was collected in local/remote mode and diagnostics.log shows that the tool failed to match the target node, that failure is reported as the cause of the missing logs; otherwise the finding says the bundle has no server logs. If logs exist, scans only the last log_scan_bytes of each file, up to 40 files (gc.log* and duplicate _server.json excluded), for fixed patterns (OOM, long old GC, master not discovered, CircuitBreaking, rejected execution, watermark exceeded, node disconnected, mapping parse errors, etc.). The finding takes the highest severity among the detected patterns (LOG-001); none detected → OK. On 9.6.0, the exact text cannot wrap PEK for disk adds a Warning. No readable server log gives Info.
 
 ## OS settings (syscalls/ in local and remote mode)
 
@@ -2639,7 +2684,7 @@ Official default, kind, meaning and effect of change for each setting used by SE
 - Precedence (official): transient > persistent > elasticsearch.yml > default
 - A dynamic setting can be changed with `PUT _cluster/settings` (or the index settings API). Setting it to `null` restores the default.
 - A static setting can only be changed in elasticsearch.yml on every target node and needs a restart. Static index settings can only be changed on a closed index.
-- `cluster_settings_defaults` in the bundle already reflects yml values, and keys set through the API do not report a default. So the original default comes from this table (official docs for 9.5).
+- `cluster_settings_defaults` in the bundle already reflects yml values, and keys set through the API do not report a default. So the original default comes from this table (official docs for 9.6).
 - ↑ is the effect of setting a value above the default, ↓ below it. A setting that is not in this table is shown in the report with its value only, marked as not documented.
 
 | Setting | Default | Kind | Scope | Meaning | Effect of change | Risk (up/down) | Docs |
@@ -2676,12 +2721,13 @@ Official default, kind, meaning and effect of change for each setting used by SE
 | `cluster.routing.allocation.total_shards_per_node` | -1 | dynamic | cluster | Upper limit on the total number of shards per node (-1 = unlimited). | ↓ Shards that hit the limit stay unassigned. After a node failure they cannot move to the remaining nodes, which can turn the cluster red. | - / WARNING | [Cluster-level shard allocation and routing](https://www.elastic.co/docs/reference/elasticsearch/configuration-reference/cluster-level-shard-allocation-routing-settings) |
 | `cluster.routing.rebalance.enable` | all | dynamic | cluster | Which shards are allowed to be rebalanced. | Rebalancing is restricted, so shards do not move to new nodes even after you add nodes, and the uneven distribution stays. | WARNING | [Cluster-level shard allocation and routing](https://www.elastic.co/docs/reference/elasticsearch/configuration-reference/cluster-level-shard-allocation-routing-settings) |
 | `cluster.routing.use_adaptive_replica_selection` | true | dynamic | cluster | Distributes search requests across copies based on response time and queue length (adaptive replica selection, ARS). | With false, requests are distributed round-robin, and a single slow node raises the p99 of all searches. | WARNING | [Search shard routing](https://www.elastic.co/docs/reference/elasticsearch/rest-apis/search-shard-routing) |
+| `data_streams.lifecycle.minimum.enabled` | true | dynamic | cluster | Minimum lifecycle for eligible time series data streams without an explicit lifecycle. | Disabling this fallback can stop automatic rollover for affected streams. Check ILM ownership first. | - | [Minimum lifecycle](https://www.elastic.co/docs/manage-data/lifecycle/data-stream/dlm-minimum-lifecycle) |
 | `http.max_content_length` | 100mb | static | node | Maximum size of an HTTP request body. | ↑ Large bulk requests and documents are allowed, which raises the risk of heap spikes (the setting cannot exceed 2GB, Integer.MAX_VALUE bytes).<br>↓ Large bulk requests are rejected with 413. | WARNING / INFO | [Networking settings](https://www.elastic.co/docs/reference/elasticsearch/configuration-reference/networking-settings) |
 | `index.auto_expand_replicas` | false | dynamic | index | Adjusts the replica count automatically to the number of data nodes. | With a wide range (max all or above 1), adding nodes adds replicas automatically, and disk and recovery load spike on a large index. | INFO | [Index modules (index settings)](https://www.elastic.co/docs/reference/elasticsearch/index-settings/index-modules) |
 | `index.blocks.read_only` | false | dynamic | index | Read-only. | With true, writes and metadata changes are rejected. | WARNING | [Index blocks](https://www.elastic.co/docs/reference/elasticsearch/index-settings/index-block) |
 | `index.blocks.read_only_allow_delete` | false | dynamic | index | Read-only (deletes allowed). Set automatically at flood stage. | With true, indexing is rejected. ES releases the block automatically once the node drops below the high watermark; clear it by hand if it was set by hand. | WARNING | [Index blocks](https://www.elastic.co/docs/reference/elasticsearch/index-settings/index-block) |
 | `index.blocks.write` | false | dynamic | index | Blocks writes. | With true, indexing is rejected. | WARNING | [Index blocks](https://www.elastic.co/docs/reference/elasticsearch/index-settings/index-block) |
-| `index.codec` | default(LZ4) | static | index | Compression method for stored fields (logsdb, and from 9.5 the columnar and logsdb_columnar modes, default to best_compression; standard and time_series use LZ4). | best_compression saves storage but adds decompression cost when fetching documents. It is a static setting, so it can only be changed on a closed index, and existing segments pick it up after a merge. | INFO | [Index modules (index settings)](https://www.elastic.co/docs/reference/elasticsearch/index-settings/index-modules) |
+| `index.codec` | default(LZ4) | static | index | Stored field compression. logsdb, columnar, logsdb_columnar and vectordb_columnar default to best_compression. standard and time_series use LZ4. | best_compression saves storage but adds decompression cost when fetching documents. It is a static setting, so it can only be changed on a closed index, and existing segments pick it up after a merge. | INFO | [Index modules (index settings)](https://www.elastic.co/docs/reference/elasticsearch/index-settings/index-modules) |
 | `index.highlight.max_analyzed_offset` | 1000000 | dynamic | index | Maximum number of characters analyzed for highlighting. | ↑ Highlighting large documents uses a lot of CPU and heap.<br>↓ Highlights of long documents are truncated or fail. | INFO / INFO | [Index modules (index settings)](https://www.elastic.co/docs/reference/elasticsearch/index-settings/index-modules) |
 | `index.mapping.depth.limit` | 20 | dynamic | index | Maximum object nesting depth. | ↑ Deeply nested documents are allowed.<br>↓ Indexing may be rejected. | INFO / INFO | [Mapping limit settings](https://www.elastic.co/docs/reference/elasticsearch/index-settings/mapping-limit) |
 | `index.mapping.nested_fields.limit` | 100 (50 for indices created before 9.3) | dynamic | index | Limit on the number of nested type fields. | ↑ Nested fields create hidden documents, which are expensive to store and search.<br>↓ Mappings are rejected. | WARNING / INFO | [Mapping limit settings](https://www.elastic.co/docs/reference/elasticsearch/index-settings/mapping-limit) |
@@ -2720,6 +2766,9 @@ Official default, kind, meaning and effect of change for each setting used by SE
 | `indices.recovery.max_bytes_per_sec` | 40mb (dedicated cold/frozen nodes: 40mb to 250mb by total memory) | dynamic | cluster | Recovery bandwidth limit per node (dedicated cold/frozen nodes get a value calculated automatically from memory). | ↑ Recovery is faster, but recovery traffic can take I/O away from the service.<br>↓ Recovery after a node replacement or restart is slower, so the cluster stays yellow longer. | INFO / WARNING | [Index recovery settings](https://www.elastic.co/docs/reference/elasticsearch/configuration-reference/index-recovery-settings) |
 | `indices.requests.cache.size` | 1% | static | node | Size of the shard request cache (relative to heap). | ↑ More heap stays occupied.<br>↓ The aggregation result cache helps less. | INFO / INFO | [Shard request cache settings](https://www.elastic.co/docs/reference/elasticsearch/configuration-reference/shard-request-cache-settings) |
 | `ingest.geoip.downloader.enabled` | true | dynamic | cluster | Automatic download of the GeoIP database. | false is normal in an air-gapped environment. In that case you must distribute the database manually for the geoip processor to work. | - | [GeoIP processor](https://www.elastic.co/docs/reference/enrich-processor/geoip-processor) |
+| `ingest.pipeline.max_pipeline_size` | 1mb | dynamic | cluster | Maximum serialized size of one pipeline. | Applies on creation and update. The raw request body is also checked against this limit. | - | [Ingest settings](https://www.elastic.co/docs/reference/elasticsearch/configuration-reference/ingest-settings) |
+| `ingest.pipeline.max_pipelines` | 10000 | dynamic | cluster | Maximum number of ingest pipelines. | A lower limit restricts new pipelines. Existing pipelines continue to run. | - | [Ingest settings](https://www.elastic.co/docs/reference/elasticsearch/configuration-reference/ingest-settings) |
+| `ingest.pipeline.max_total_metadata_size` | 25mb | dynamic | cluster | Maximum combined size of serialized pipelines. | Restricts changes that increase total size. Replacements of equal or smaller size can still pass this limit. | - | [Ingest settings](https://www.elastic.co/docs/reference/elasticsearch/configuration-reference/ingest-settings) |
 | `logger.level` | INFO (from the Elasticsearch source; not in the docs) | static | node | Root log level read at startup (node setting). | Changing it needs a restart. To change the root level at runtime, set logger._root through the cluster settings API. | INFO | [Miscellaneous cluster settings](https://www.elastic.co/docs/reference/elasticsearch/configuration-reference/miscellaneous-cluster-settings) |
 | `network.breaker.inflight_requests.limit` | 100% | dynamic | cluster | Size limit for in-flight requests (transport/HTTP). | ↑ Large bulk requests arriving together can spike heap.<br>↓ Large requests are rejected. | WARNING / INFO | [Circuit breaker settings](https://www.elastic.co/docs/reference/elasticsearch/configuration-reference/circuit-breaker-settings) |
 | `node.processors` | Number of available processors (automatic) | static | node | Number of CPUs that ES sees (the basis for thread pool sizing). | Setting it too high creates too many threads, and too low leaves CPU unused. Use it to match the CPU limit in a container. | INFO | [Thread pool settings](https://www.elastic.co/docs/reference/elasticsearch/configuration-reference/thread-pool-settings) |

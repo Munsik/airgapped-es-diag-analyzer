@@ -20,18 +20,18 @@ def r_cluster_status(ctx):
     """Reports cluster_health.status as is. red → Critical, yellow → Warning, green → OK."""
     st = str(ctx.health.get("status") or "").lower()
     active_pct = ctx.health.get("active_shards_percent_as_number")
+
+    def pair(left, right):
+        return " / ".join(str(ctx.health[k]) if ctx.health.get(k) is not None else "-" for k in (left, right))
+
     ev = table(
         [T("rules.cluster.r_cluster_status.01"), T("rules.cluster.r_cluster_status.02")],
         [["status", st or "-"],
-         [T("rules.cluster.r_cluster_status.03"), "%s / %s" % (ctx.health.get("number_of_nodes"),
-                                            ctx.health.get("number_of_data_nodes"))],
-         ["active primary / active total", "%s / %s" % (ctx.health.get("active_primary_shards"),
-                                                       ctx.health.get("active_shards"))],
-         ["unassigned / unassigned primary", "%s / %s" % (ctx.health.get("unassigned_shards"),
-                                                          ctx.health.get("unassigned_primary_shards"))],
-         ["relocating / initializing", "%s / %s" % (ctx.health.get("relocating_shards"),
-                                                    ctx.health.get("initializing_shards"))],
-         ["active_shards_percent", "%s%%" % active_pct]])
+         [T("rules.cluster.r_cluster_status.03"), pair("number_of_nodes", "number_of_data_nodes")],
+         ["active primary / active total", pair("active_primary_shards", "active_shards")],
+         ["unassigned / unassigned primary", pair("unassigned_shards", "unassigned_primary_shards")],
+         ["relocating / initializing", pair("relocating_shards", "initializing_shards")],
+         ["active_shards_percent", "%s%%" % active_pct if active_pct is not None else "-"]])
     if st == "red":
         up = _unassigned_primaries(ctx)
         return [Finding("CLU-001", CAT, Severity.CRITICAL, T("rules.cluster.r_cluster_status.04"),

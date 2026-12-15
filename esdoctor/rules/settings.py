@@ -41,6 +41,7 @@ DEDICATED = {
     "index.blocks.read_only_allow_delete": "IDX-008", "index.number_of_replicas": "IDX-001",
     "index.max_result_window": "GEN-001", "index.mapping.total_fields.limit": "MAP-001",
     "index.unassigned.node_left.delayed_timeout": "CLU-021", "index.refresh_interval": "IDX-007",
+    "ingest.pipeline.max_pipelines": "ING-003",
     "index.codec": "DISK-006", "index.store.preload": "PERF-008",
 }
 

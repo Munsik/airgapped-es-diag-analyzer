@@ -18,7 +18,13 @@ _IDX = ["indices_stats.json"]
 _SET = ["settings.json"]
 _SH = ["indices.json", "shards.json", "cat_shards.txt"]
 
+ES96_RULES = (ops.r_minimum_lifecycle, ops.r_pipeline_limit, ops.r_routing_deprecation, ops.r_s3_deprecation)
+
 REQUIRES = {
+    "r_minimum_lifecycle": [["data_stream.json"]],
+    "r_pipeline_limit": [["pipelines.json"]],
+    "r_routing_deprecation": [_SET],
+    "r_s3_deprecation": [["repositories.json", "nodes.json"]],
     # cluster
     "r_cluster_status": [["cluster_health.json"]],
     "r_unassigned_reason": [_SH],
@@ -67,7 +73,7 @@ REQUIRES = {
     "r_tier_usage": [_STATS], "r_ingest_headroom": [_SET, _IDX, _STATS],
     "r_storage_by_type": [_IDX], "r_tier_sizing": [_STATS],
     # ops
-    "r_monitoring": [_IDX], "r_license": [["licenses.json"]], "r_snapshots": [["repositories.json", "snapshot.json"]],
+    "r_monitoring": [_IDX], "r_license": [["licenses.json"]], "r_snapshots": [["repositories.json", "snapshot.json", "slm_policies.json", "slm_stats.json", "slm_status.json"]],
     "r_ilm": [["ilm_explain.json", "ilm_status.json"]],
     "r_ml_transform": [["transform_stats.json", "ml_stats.json", "ml_anomaly_detectors.json"]],
     "r_certificates": [["ssl_certs.json"]], "r_security_enabled": [["xpack.json"]],
@@ -99,7 +105,7 @@ def missing_inputs(bundle, fn):
     """List of input groups that are not satisfied (empty means the rule can run)."""
     miss = []
     for group in REQUIRES.get(fn.__name__, []):
-        if not any(bundle.exists(f) for f in group):
+        if not any(bundle.available(f) for f in group):
             miss.append(T("rules.missing_inputs.01").join(group))
     return miss
 

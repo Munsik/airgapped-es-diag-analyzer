@@ -8,12 +8,12 @@
 
 | 항목 | 값 |
 | --- | --- |
-| 도구 버전 | esdoctor 0.14.3 |
-| 판정 기준 Elasticsearch 버전 | 9.5 |
-| 공식 문서 대조 시점 | 2026-10 |
+| 도구 버전 | esdoctor 0.15.0 |
+| 판정 기준 Elasticsearch 버전 | 9.6 |
+| 공식 문서 대조 시점 | 2026-12 |
 | 실번들 검증 | 9.4.4 (ECH, 3노드 단일 tier) / 9.5.3 (ECH, 14노드 hot·warm·cold·frozen) — api 모드 |
 | 현장 실행 확인 | 9.5.3 다중 tier 번들로 오탐·미탐 교정, 파일·필드 구조 대조, 대형 번들(cluster_state 190MB·mapping 178MB) 메모리 검증 |
-| 검증된 수집 모드 | api 모드만 검증 — local / remote 모드(서버 로그·OS 명령 결과 포함)는 확인이 필요할 수 있음 |
+| 검증된 수집 모드 | api 모드와 단일 노드 local 모드에서 실번들을 검증했습니다. 9.6.0은 합성 번들로만 검증했습니다. remote 모드와 다중 노드 local 모드는 미검증입니다. |
 | 지원 최소 버전 | 8.0 (미만은 해당 버전에 존재하는 API 범위에서만 동작) |
 
 ### 버전별 판정 분기
@@ -30,6 +30,7 @@
 | 9.1 | VEC-002 | 384차원 이상 float 벡터는 bbq_hnsw 가 기본 |
 | 9.2 | VEC-003 | index.mapping.exclude_source_vectors 기본 적용 |
 | 9.5 | SET-006, DISK-006, DISK-007, IDX-013, PERF-008, OPS-007 | merge policy 기본값 변경(segments_per_tier 8, floor_segment 16mb, max_merge_at_once 16). columnar·logsdb_columnar 모드는 best_compression 과 synthetic _source 가 기본, vectordb_document 는 index.store.preload 를 스스로 설정, 모니터링 플러그인 수집은 10.0 제거 예고 |
+| 9.6 | ILM-003, ILM-010, ING-003, IDX-016, SNP-008, LOG-001, COST-004, OVS-002 | lookup 제외, 최소 수명 주기, ingest pipeline 개수와 지원 중단 예정 설정을 확인합니다. PEK 로그는 9.6.0에서만 확인합니다. |
 
 분석 대상이 기준 버전보다 새로우면 리포트에 `VER-001` 이 표시됩니다.
 
@@ -56,7 +57,7 @@
 - [공식 가이드 기준 (설정 · 샤드 · 성능 · 디스크 · 벡터)](#공식-가이드-기준-설정-샤드-성능-디스크-벡터) — 25개 룰
 - [핫스팟 · 밸런싱](#핫스팟-밸런싱) — 7개 룰
 - [스토리지 비용](#스토리지-비용) — 6개 룰
-- [운영 · 보안](#운영-보안) — 9개 룰
+- [운영 · 보안](#운영-보안) — 13개 룰
 - [매핑 · ILM 정책 · 클러스터 조정 · 세부 통계](#매핑-ilm-정책-클러스터-조정-세부-통계) — 18개 룰
 - [런타임 (hot threads · 로그)](#런타임-hot-threads-로그) — 2개 룰
 - [OS 설정 (local/remote 모드 syscalls/)](#os-설정-localremote-모드-syscalls) — 1개 룰
@@ -1045,7 +1046,7 @@ fully mounted(cold) 인덱스는 크기는 정확하지만 shrink 할 수 없으
 초과 샤드 합계 >= oversharding_excess_warn 또는 전체 샤드 대비 비중 >= oversharding_excess_ratio_warn → 주의,
 그 외 대상이 있으면 참고.
 
-### OVS-002 — 데이터 스트림 롤오버 과다(작은 백킹 인덱스 누적)
+### OVS-002 — 작은 backing shard가 누적된 데이터 스트림
 
 | 항목 | 내용 |
 | --- | --- |
@@ -1059,17 +1060,7 @@ fully mounted(cold) 인덱스는 크기는 정확하지만 shrink 할 수 없으
 
 **판정 로직**
 
-데이터 스트림의 롤오버가 너무 잦아 작은 백킹 인덱스가 쌓이는지 확인한다.
-
-write index 와 partial(frozen) 마운트 백킹 인덱스(크기가 캐시 크기)를 제외한 백킹 인덱스가
-ds_min_backing_indices 개 이상이고, 그 primary 샤드당 크기의 중앙값이
-ds_small_backing_shard_gb 미만이면 표시한다. ILM 롤오버에 크기·문서 수 조건(max_primary_shard_size, max_size,
-max_docs, max_primary_shard_docs)이 없으면 원인은 기간만으로 일어나는 롤오버 → 주의. 그런 조건이 있으면(기본 제공 logs@lifecycle,
-metrics@lifecycle 정책과 data stream lifecycle 은 primary 샤드당 50GB 에서 롤오버) 단지 수집량이 적은 것이므로
-→ 참고이며, max_age 를 늘리거나 데이터 스트림 수를 줄이도록 안내한다. 다음 세대를 data stream lifecycle 이 관리하는 스트림은
-lifecycle 기준으로 판단하고, 정책이나 rollover 액션이 번들에 없거나 ILM·lifecycle 이 모두 없으면
-원인을 알 수 없음 또는 자동 롤오버 없음(참고)으로 표시한다.
-Elasticsearch 가 스스로 관리하는 데이터 스트림(ilm-history-*)은 건너뛴다.
+write index, 부분 마운트와 내부 스트림을 제외합니다. 측정한 backing index가 ds_min_backing_indices개 이상이며 primary 크기 중앙값이 ds_small_backing_shard_gb 미만이면 참고입니다. 크기와 문서 수 상한 없이 ILM max_age가 있으면 주의입니다. next_generation_managed_by로 데이터 스트림 수명 주기를 구분합니다. 샤드 크기만으로 실제 rollover 원인을 확정하지 않습니다.
 
 ### OVS-003 — 사용자 샤드 크기 분포
 
@@ -1278,7 +1269,7 @@ Elasticsearch 9.0 이상에서 write index 가 logsdb 가 아닌 logs-*-* data s
 (integration·APM 포함)은 바뀌지 않는다. time_series, 또는 9.5 에 추가된 columnar·logsdb_columnar 모드로 설정된 data stream 은
 제외하고, settings.json 과 data_stream.json 의 index_mode 가 모두 없어 mode 를 알 수 없는 번들도 제외한다.
 이를 정하는 설정은 cluster.logsdb.enabled 다. 9.0 이전부터 logs 데이터가 있었으면(logsdb.prior_logs_usage) 기본값이 false 이고,
-false 인 동안은 새 logs-*-* 인덱스도 standard 로 만들어진다. 번들에 값이 있으면 함께 보여 준다.
+false 인 동안은 새 logs-*-* 인덱스도 standard 로 만들어진다. 번들에 값이 있으면 함께 보여 준다. vectordb_columnar도 제외합니다.
 
 ### SHD-009 — 마스터 노드 heap 대비 인덱스 수 과다
 
@@ -1448,7 +1439,7 @@ searchable snapshot 마운트는 건너뛴다(설계상 replica 0).
 
 index.store.preload 가 설정된 인덱스가 있으면 참고, 개수가 preload_index_count_warn 초과면 주의.
 
-vectordb_document 인덱스(9.5)는 벡터 파일용 index.store.preload 가 자동으로 붙으므로 그 값 그대로면 나열하지 않는다.
+vectordb_document 및 vectordb_columnar 인덱스는 벡터 파일용 index.store.preload 가 자동으로 붙으므로 그 값 그대로면 나열하지 않는다.
 
 ### PERF-009 — 네트워크 파일시스템 기반 데이터 경로
 
@@ -1485,7 +1476,7 @@ primary store >= codec_check_min_bytes 이고 index.codec 를 기본값(미설�
 기본 codec 이 best_compression 인 index mode 는 뺀다: logsdb, 그리고 9.5 에 추가된 columnar·logsdb_columnar 모드
 (공식 logsdb 문서와 Elasticsearch 소스의 IndexMode). standard, time_series, vectordb_document 인덱스는 기본이
 LZ4 codec 이다. searchable snapshot 마운트는 건너뛰고(설정이 snapshot 에서 오며 바꿀 수 없음), 저장된 _source 가 없는
-인덱스(synthetic 또는 time_series. codec 이 영향을 주는 저장 데이터가 적음)도 건너뛴다.
+인덱스(synthetic 또는 time_series. codec 이 영향을 주는 저장 데이터가 적음)도 건너뛴다. vectordb_columnar도 best_compression이 기본입니다.
 
 ### DISK-007 — _source 비활성 인덱스
 
@@ -1509,7 +1500,7 @@ index.mapping.source.mode=disabled. index.mapping.source.mode=synthetic 과 colu
 설정이 없으면 index mode 가 정한다(8.17 부터, 소스의 IndexMode.defaultSourceMode): logsdb, time_series,
 9.5 columnar 모드는 기본이 synthetic 이다. 라이선스가 synthetic source 를 허용하지 않으면 ES 가 mode: stored 를
 인덱스 설정에 기록하므로, 이 모드에서 설정이 없으면 synthetic 이다. 예전 매핑 형식 "_source": {"mode": "synthetic"} 도
-센다. system 인덱스는 건너뛴다.
+센다. system 인덱스는 건너뛴다. vectordb_columnar도 synthetic이 기본입니다.
 
 ### MAP-003 — 동적 매핑 통제가 없는 인덱스 템플릿
 
@@ -1814,7 +1805,7 @@ hot 디스크가 감당하는 것보다 늦게 데이터가 옮겨진다는 뜻�
 | 가능 심각도 | 주의, 참고 |
 | 임계값 | `disk_projection_days_warn` = 30 — [도구]<br>`ingest_window_days` = 7 — [도구] 하루 수집량 추정에 쓰는 최근 인덱스 기간(일) |
 | 필요 입력 | (settings.json) 그리고 (indices_stats.json) 그리고 (nodes_stats.json) |
-| 근거 파일 | settings.json / indices_stats.json / nodes_stats.json |
+| 근거 파일 | settings.json / indices_stats.json / nodes_stats.json / commercial/data_stream.json / commercial/ilm_explain.json / commercial/ilm_policies.json |
 | 참고 문서 | [데이터 tier](https://www.elastic.co/docs/manage-data/lifecycle/data-tiers) |
 
 **판정 로직**
@@ -1887,6 +1878,69 @@ size_idle_heap_pct, 디스크 < size_idle_disk_pct(frozen 은 디스크 제외)�
 
 ## 운영 · 보안
 
+### ILM-010 — 다음 세대에 적용되는 최소 수명 주기
+
+| 항목 | 내용 |
+| --- | --- |
+| 함수 | `ops.r_minimum_lifecycle` |
+| 근거 구분 | 사실 보고 |
+| 가능 심각도 | 참고 |
+| 임계값 | `top_n` = 15 — [도구] 근거 표 최대 행 수 |
+| 필요 입력 | (data_stream.json) |
+| 근거 파일 | commercial/data_stream.json |
+| 참고 문서 | [Minimum lifecycle](https://www.elastic.co/docs/manage-data/lifecycle/data-stream/dlm-minimum-lifecycle) |
+
+**판정 로직**
+
+9.6 이상(ILM-010). 명시적 lifecycle 없이 minimum_lifecycle_enabled=true이고 next_generation_managed_by=Data stream lifecycle인 스트림을 표시합니다. 다음 세대에만 해당합니다.
+
+### ING-003 — Ingest pipeline 개수와 생성 한도
+
+| 항목 | 내용 |
+| --- | --- |
+| 함수 | `ops.r_pipeline_limit` |
+| 근거 구분 | 공식 기준 |
+| 가능 심각도 | 주의, 참고 |
+| 필요 입력 | (pipelines.json) |
+| 근거 파일 | pipelines.json / cluster_settings.json / cluster_settings_defaults.json / nodes.json |
+| 참고 문서 | [Ingest settings](https://www.elastic.co/docs/reference/elasticsearch/configuration-reference/ingest-settings) |
+
+**판정 로직**
+
+9.6 이상(ING-003). pipeline 수가 확인된 한도 이상이면 주의, 문서 기본값과만 비교하면 참고입니다. 바이트 크기는 추정하지 않습니다.
+
+### IDX-016 — 지원 중단 예정인 index.number_of_routing_shards
+
+| 항목 | 내용 |
+| --- | --- |
+| 함수 | `ops.r_routing_deprecation` |
+| 근거 구분 | 사실 보고 |
+| 가능 심각도 | 참고 |
+| 임계값 | `top_n` = 15 — [도구] 근거 표 최대 행 수 |
+| 필요 입력 | (settings.json) |
+| 근거 파일 | settings.json |
+| 참고 문서 | [Elasticsearch 9.6.0 deprecations](https://www.elastic.co/docs/release-notes/elasticsearch/deprecations)<br>[General index settings](https://www.elastic.co/docs/reference/elasticsearch/index-settings/index-modules) |
+
+**판정 로직**
+
+9.6 이상(IDX-016). 사용자 인덱스의 settings에 기록된 index.number_of_routing_shards를 표시합니다. defaults와 마운트된 스냅샷은 제외하며 기존 인덱스의 라우팅 방식은 추정하지 않습니다.
+
+### SNP-008 — 지원 중단 예정인 S3 옵션 disable_chunked_encoding
+
+| 항목 | 내용 |
+| --- | --- |
+| 함수 | `ops.r_s3_deprecation` |
+| 근거 구분 | 사실 보고 |
+| 가능 심각도 | 참고 |
+| 임계값 | `top_n` = 15 — [도구] 근거 표 최대 행 수 |
+| 필요 입력 | (repositories.json 또는 nodes.json) |
+| 근거 파일 | repositories.json / nodes.json |
+| 참고 문서 | [Elasticsearch 9.6.0 deprecations](https://www.elastic.co/docs/release-notes/elasticsearch/deprecations) |
+
+**판정 로직**
+
+9.6 이상(SNP-008). S3 저장소 또는 s3.client.<name>에 명시된 disable_chunked_encoding 값을 false도 포함해 표시합니다.
+
 ### OPS-007 — 모니터링 구성 확인 필요
 
 | 항목 | 내용 |
@@ -1921,7 +1975,7 @@ size_idle_heap_pct, 디스크 < size_idle_disk_pct(frozen 은 디스크 제외)�
 
 **판정 로직**
 
-license.status != active → 치명. trial 라이선스(최대 30일)는 기간 중 주의. 만료까지 <= license_expiry_days_crit 일 → 치명, <= warn 일 → 주의, 그 외 정상. 기준 시각은 번들 수집 시각.
+license.status != active → 치명. trial 라이선스(최대 30일)는 기간 중 주의. 만료까지 <= license_expiry_days_crit 일 → 치명, <= warn 일 → 주의, 그 외 정상. 기준 시각은 번들 수집 시각. 라이선스 상태가 없으면 판정하지 않습니다.
 
 ### SNP-001, SNP-002, SNP-007, SNP-003, SNP-004, SNP-006, SNP-005 — 스냅샷 저장소 미설정
 
@@ -1932,7 +1986,7 @@ license.status != active → 치명. trial 라이선스(최대 30일)는 기간 
 | 근거 구분 | 도구 판단 / 사실 보고 |
 | 가능 심각도 | 치명, 주의, 참고, 정상 |
 | 임계값 | `snapshot_age_hours_crit` = 168 — [도구] 7일<br>`snapshot_age_hours_warn` = 36 — [도구] 최근 스냅샷 경과 시간<br>`snapshot_failed_warn` = 1 — [도구]<br>`top_n` = 15 — [도구] 근거 표 최대 행 수 |
-| 필요 입력 | (repositories.json 또는 snapshot.json) |
+| 필요 입력 | (repositories.json 또는 snapshot.json 또는 slm_policies.json 또는 slm_stats.json 또는 slm_status.json) |
 | 근거 파일 | commercial/slm_policies.json / commercial/slm_stats.json / commercial/slm_status.json / repositories.json / snapshot.json |
 
 **판정 로직**
@@ -1949,11 +2003,11 @@ license.status != active → 치명. trial 라이선스(최대 30일)는 기간 
 | 가능 심각도 | 치명, 주의, 참고 |
 | 임계값 | `top_n` = 15 — [도구] 근거 표 최대 행 수 |
 | 필요 입력 | (ilm_explain.json 또는 ilm_status.json) |
-| 근거 파일 | commercial/ilm_explain.json / commercial/ilm_status.json |
+| 근거 파일 | commercial/ilm_explain.json / commercial/ilm_explain.json / settings.json / commercial/data_stream.json / indices_stats.json / commercial/ilm_status.json |
 
 **판정 로직**
 
-ILM operation_mode != RUNNING → 주의(ILM-001). ilm_explain 의 step=ERROR 또는 failed_step 존재 → 롤오버 관련 단계 실패가 있으면 치명, 그 외(삭제·축소·이동 단계, write index 삭제 실패 등)는 주의(ILM-002). ILM 미적용(managed=false) 사용자 인덱스 중 primary > 10GB → 참고(ILM-003). data stream lifecycle 이 관리하는 인덱스는 미적용으로 세지 않는다. 더 이상 쓰지 않는(롤오버된) 인덱스의 롤오버 단계 오류는 치명이 아니라 주의다.
+ILM operation_mode != RUNNING → 주의(ILM-001). ilm_explain 의 step=ERROR 또는 failed_step 존재 → 롤오버 관련 단계 실패가 있으면 치명, 그 외(삭제·축소·이동 단계, write index 삭제 실패 등)는 주의(ILM-002). ILM 미적용(managed=false) 사용자 인덱스 중 primary > 10GB → 참고(ILM-003). data stream lifecycle 이 관리하는 인덱스는 미적용으로 세지 않는다. 더 이상 쓰지 않는(롤오버된) 인덱스의 롤오버 단계 오류는 치명이 아니라 주의다. 9.6부터 ILM-003에서 lookup 인덱스를 제외합니다.
 
 ### ML-001, ML-002 — Transform 실패 상태
 
@@ -2130,31 +2184,22 @@ index: false 인 필드는 HNSW 그래프가 없어 건너뛰며, dense_vector �
 (index version 8_500_0_00 미만)에서 index 파라미터가 없는 필드도 건너뛴다. 8.12 미만에는 양자화 타입이 없어 판정하지 않는다.
 템플릿 기준 판정(VEC-002)을 실제 인덱스로 보완한다.
 
-### ILM-004, ILM-005, ILM-007, ILM-006 — 크기 기준 없이 롤오버하는 ILM 정책
+### ILM-004, ILM-005, ILM-007, ILM-006 — rollover 크기 조건이 없는 ILM 정책
 
 | 항목 | 내용 |
 | --- | --- |
 | 함수 | `deep.r_ilm_policies` |
-| 판정 항목 | ILM-004 크기 기준 없이 롤오버하는 ILM 정책 / ILM-005 롤오버 샤드 크기 기준이 권장 상한 초과 / ILM-007 효과 없는 max_primary_shard_docs 설정 / ILM-006 삭제 단계가 없는 ILM 정책 |
+| 판정 항목 | ILM-004 rollover 크기 조건이 없는 ILM 정책 / ILM-005 롤오버 샤드 크기 기준이 권장 상한 초과 / ILM-007 효과 없는 max_primary_shard_docs 설정 / ILM-006 삭제 단계가 없는 ILM 정책 |
 | 근거 구분 | 공식 기준 / 사실 보고 |
 | 가능 심각도 | 주의, 참고 |
 | 임계값 | `ilm_implicit_max_shard_docs` = 200,000,000 — [공식] 샤드당 2억건이면 rollover 가 항상 실행됨. 더 큰 값은 효과 없음<br>`ilm_rollover_max_shard_gb` = 50 — [공식] 롤오버 샤드 크기 권장 상한<br>`top_n` = 15 — [도구] 근거 표 최대 행 수 |
 | 필요 입력 | (ilm_policies.json) |
-| 근거 파일 | commercial/ilm_policies.json |
+| 근거 파일 | commercial/ilm_policies.json / commercial/data_stream.json / commercial/ilm_explain.json / settings.json |
 | 참고 문서 | [Rollover (ILM)](https://www.elastic.co/docs/reference/elasticsearch/index-lifecycle-actions/ilm-rollover)<br>[Size your shards](https://www.elastic.co/docs/deploy-manage/production-guidance/optimize-performance/size-shards) |
 
 **판정 로직**
 
-사용자 인덱스가 쓰는 ILM 정책의 롤오버·삭제 구성.
-
-hot 롤오버에 max_primary_shard_size(또는 max_size)가 없으면 주의(ILM-004): 공식 권장은 샤드 크기 기준 롤오버이며,
-max_age 단독이면 수집량에 따라 작은 인덱스가 쌓인다(OVS-002 의 원인). 데이터 스트림이 쓰는 정책에 rollover 자체가
-없으면 ILM-004 에 함께 표시한다: 그 데이터 스트림은 rollover 하지 않아 write index 가 끝없이 커지고
-이전 backing index 가 있으면 delete 단계가 실패한다(유일한 backing index 면 스트림 전체를 삭제). data stream lifecycle 이 관리하는
-데이터 스트림은 여기서 정책 사용자로 세지 않는다. max_primary_shard_size > 50GB 면 주의(ILM-005).
-delete 단계가 없으면 참고(ILM-006, 보존 기간 무제한). Elastic 관리 정책(_meta.managed=true)도 똑같이 확인하고 표에 "(Elastic 관리)" 로 표시한다.
-max_primary_shard_docs 가 200,000,000 을 넘으면 참고(ILM-007): 8.8 부터 rollover 는 샤드당 2억건에서 항상 실행되므로 더 큰
-값은 효과가 없다(공식). 8.8 미만에는 이런 암묵 조건이 없으므로 ILM-007 을 내지 않는다.
+데이터 스트림 수명 주기가 관리하는 인덱스와 9.6 이상 lookup 인덱스를 제외합니다. 다음 관리 주체가 DLM 또는 Unmanaged인 스트림 이름도 제외합니다. 크기 조건이 없거나 스트림의 rollover 작업이 없으면 ILM-004, max_primary_shard_size가 ilm_rollover_max_shard_gb 초과이면 ILM-005, delete 단계가 없으면 ILM-006입니다. 외부 관리 작업 유무는 알 수 없습니다. 8.8부터 ILM-007은 max_primary_shard_docs가 내장 상한 2억을 초과하는지 확인합니다.
 
 ### ILM-008, ILM-009 — force merge 여유 디스크 부족
 
@@ -2415,13 +2460,13 @@ CPU 0.5% 미만 스레드는 그보다 바쁜 스레드가 있으면 원인 집�
 | 함수 | `runtime.r_logs` |
 | 판정 항목 | LOG-001 서버 로그 오류 패턴 검출 / LOG-000 서버 로그 미포함 진단 번들 |
 | 근거 구분 | 사실 보고 |
-| 가능 심각도 | 참고, 정상 |
+| 가능 심각도 | 주의, 참고, 정상 |
 | 임계값 | `log_scan_bytes` = 8MiB — [도구] 로그 파일당 스캔 크기(끝부분)<br>`top_n` = 15 — [도구] 근거 표 최대 행 수 |
 | 근거 파일 | diagnostics.log / logs/ / manifest.json |
 
 **판정 로직**
 
-logs/ 디렉터리가 없으면 참고(LOG-000). local/remote 로 수집했는데 로그가 없으면 diagnostics.log 의 대상 노드 매칭 실패 기록을 근거로 수집 실패 원인을 알린다. 있으면 파일당 마지막 log_scan_bytes 만 최대 40개 파일 스캔해 고정 패턴(OOM, 긴 old GC, 마스터 미탐색, CircuitBreaking, rejected execution, 워터마크 초과, 노드 연결 끊김, 매핑 파싱 오류 등) 검출. 검출 패턴 중 가장 높은 심각도로 판정(LOG-001), 없으면 정상.
+logs/ 디렉터리가 없으면 참고(LOG-000). local/remote 로 수집했는데 로그가 없으면 diagnostics.log 의 대상 노드 매칭 실패 기록을 근거로 수집 실패 원인을 알린다. 있으면 파일당 마지막 log_scan_bytes 만 최대 40개 파일 스캔해 고정 패턴(OOM, 긴 old GC, 마스터 미탐색, CircuitBreaking, rejected execution, 워터마크 초과, 노드 연결 끊김, 매핑 파싱 오류 등) 검출. 검출 패턴 중 가장 높은 심각도로 판정(LOG-001), 없으면 정상. 9.6.0에서 cannot wrap PEK for disk 문구가 있으면 주의입니다. 읽을 수 있는 서버 로그가 없으면 참고입니다.
 
 ## OS 설정 (local/remote 모드 syscalls/)
 
@@ -2639,7 +2684,7 @@ SET-001~006 이 사용하는 설정별 공식 기본값·종류·의미·변경 
 - 적용 우선순위(공식): transient > persistent > elasticsearch.yml > 기본값
 - dynamic 은 `PUT _cluster/settings`(또는 인덱스 설정 API)로 바꿀 수 있고, `null` 로 지정하면 기본값으로 돌아갑니다.
 - static 은 모든 대상 노드의 elasticsearch.yml 에서만 바꿀 수 있고 재기동이 필요합니다. 인덱스 static 설정은 닫힌 인덱스에서만 바꿀 수 있습니다.
-- 번들의 `cluster_settings_defaults` 는 yml 값이 반영된 값이고, API 로 명시한 키는 기본값을 보고하지 않습니다. 그래서 '원래 기본값' 은 이 표(공식 문서 기준 9.5)를 사용합니다.
+- 번들의 `cluster_settings_defaults` 는 yml 값이 반영된 값이고, API 로 명시한 키는 기본값을 보고하지 않습니다. 그래서 '원래 기본값' 은 이 표(공식 문서 기준 9.6)를 사용합니다.
 - ↑ 는 기본값보다 크게, ↓ 는 작게 바꿨을 때의 영향입니다. 이 표에 없는 설정은 리포트에 '설명 미등록' 으로 값만 표기합니다.
 
 | 설정 | 기본값 | 종류 | 범위 | 의미 | 변경 영향 | 위험도(↑/↓) | 문서 |
@@ -2676,12 +2721,13 @@ SET-001~006 이 사용하는 설정별 공식 기본값·종류·의미·변경 
 | `cluster.routing.allocation.total_shards_per_node` | -1 | dynamic | cluster | 노드당 전체 샤드 수 상한(-1=무제한). | ↓ 상한에 걸리면 샤드가 미할당으로 남습니다. 노드 장애 시 남은 노드로 옮길 수 없어 red 가 될 수 있습니다. | - / WARNING | [Cluster-level shard allocation and routing](https://www.elastic.co/docs/reference/elasticsearch/configuration-reference/cluster-level-shard-allocation-routing-settings) |
 | `cluster.routing.rebalance.enable` | all | dynamic | cluster | 샤드 리밸런싱 허용 범위. | 리밸런싱이 제한되어 노드 증설 후에도 샤드가 새 노드로 이동하지 않고, 편중이 고착됩니다. | WARNING | [Cluster-level shard allocation and routing](https://www.elastic.co/docs/reference/elasticsearch/configuration-reference/cluster-level-shard-allocation-routing-settings) |
 | `cluster.routing.use_adaptive_replica_selection` | true | dynamic | cluster | 검색 요청을 응답시간·큐 길이를 반영해 사본에 분배(ARS). | false 면 라운드로빈으로 분배되어, 느린 노드 1대가 전체 검색 p99 를 끌어올립니다. | WARNING | [Search shard routing](https://www.elastic.co/docs/reference/elasticsearch/rest-apis/search-shard-routing) |
+| `data_streams.lifecycle.minimum.enabled` | true | dynamic | cluster | 명시적 수명 주기가 없고 적용 요건을 충족하는 시계열 데이터 스트림의 최소 수명 주기입니다. | 이 기능을 끄면 대상 스트림의 자동 rollover가 중단될 수 있습니다. 먼저 ILM이 관리하는지 확인하세요. | - | [Minimum lifecycle](https://www.elastic.co/docs/manage-data/lifecycle/data-stream/dlm-minimum-lifecycle) |
 | `http.max_content_length` | 100mb | static | node | HTTP 요청 본문 최대 크기. | ↑ 대형 bulk·문서가 허용되어 heap 급증 위험이 커집니다(이 설정은 2GB, 즉 Integer.MAX_VALUE 바이트를 넘을 수 없음).<br>↓ 대형 bulk 요청이 413 으로 거부됩니다. | WARNING / INFO | [Networking settings](https://www.elastic.co/docs/reference/elasticsearch/configuration-reference/networking-settings) |
 | `index.auto_expand_replicas` | false | dynamic | index | 데이터 노드 수에 맞춰 replica 수 자동 조정. | 범위 상한이 all 이거나 1 보다 크면 노드 증설 시 replica 가 자동으로 늘어 대형 인덱스에서 디스크·복구 부하가 급증합니다. | INFO | [Index modules (index settings)](https://www.elastic.co/docs/reference/elasticsearch/index-settings/index-modules) |
 | `index.blocks.read_only` | false | dynamic | index | 읽기 전용. | true 면 쓰기·메타데이터 변경이 거부됩니다. | WARNING | [Index blocks](https://www.elastic.co/docs/reference/elasticsearch/index-settings/index-block) |
 | `index.blocks.read_only_allow_delete` | false | dynamic | index | 읽기 전용(삭제 허용). flood stage 가 자동 설정. | true 면 색인이 거부됩니다. 노드가 high watermark 아래로 내려가면 ES 가 자동으로 해제하며, 수동으로 건 경우는 수동으로 해제해야 합니다. | WARNING | [Index blocks](https://www.elastic.co/docs/reference/elasticsearch/index-settings/index-block) |
 | `index.blocks.write` | false | dynamic | index | 쓰기 차단. | true 면 색인이 거부됩니다. | WARNING | [Index blocks](https://www.elastic.co/docs/reference/elasticsearch/index-settings/index-block) |
-| `index.codec` | default(LZ4) | static | index | stored field 압축 방식(logsdb 와 9.5 의 columnar·logsdb_columnar 모드는 best_compression 기본, standard·time_series 는 LZ4). | best_compression 은 저장 공간을 줄이는 대신 문서 조회 시 압축 해제 비용이 늘어납니다. static 이라 닫힌 인덱스에서만 바꿀 수 있고, 기존 세그먼트는 merge 후 반영됩니다. | INFO | [Index modules (index settings)](https://www.elastic.co/docs/reference/elasticsearch/index-settings/index-modules) |
+| `index.codec` | default(LZ4) | static | index | stored field 압축 방식입니다. logsdb, columnar, logsdb_columnar, vectordb_columnar는 best_compression이 기본입니다. standard와 time_series는 LZ4를 사용합니다. | best_compression 은 저장 공간을 줄이는 대신 문서 조회 시 압축 해제 비용이 늘어납니다. static 이라 닫힌 인덱스에서만 바꿀 수 있고, 기존 세그먼트는 merge 후 반영됩니다. | INFO | [Index modules (index settings)](https://www.elastic.co/docs/reference/elasticsearch/index-settings/index-modules) |
 | `index.highlight.max_analyzed_offset` | 1000000 | dynamic | index | 하이라이트 시 분석할 최대 문자 수. | ↑ 대형 문서 하이라이팅이 CPU·heap 을 크게 씁니다.<br>↓ 긴 문서의 하이라이트가 잘리거나 실패합니다. | INFO / INFO | [Index modules (index settings)](https://www.elastic.co/docs/reference/elasticsearch/index-settings/index-modules) |
 | `index.mapping.depth.limit` | 20 | dynamic | index | 객체 중첩 최대 깊이. | ↑ 깊은 중첩 문서가 허용됩니다.<br>↓ 색인이 거부될 수 있습니다. | INFO / INFO | [Mapping limit settings](https://www.elastic.co/docs/reference/elasticsearch/index-settings/mapping-limit) |
 | `index.mapping.nested_fields.limit` | 100(9.3 이전에 만든 인덱스는 50) | dynamic | index | nested 타입 필드 수 한도. | ↑ nested 는 숨은 문서를 만들어 저장·검색 비용이 큽니다.<br>↓ 매핑이 거부됩니다. | WARNING / INFO | [Mapping limit settings](https://www.elastic.co/docs/reference/elasticsearch/index-settings/mapping-limit) |
@@ -2720,6 +2766,9 @@ SET-001~006 이 사용하는 설정별 공식 기본값·종류·의미·변경 
 | `indices.recovery.max_bytes_per_sec` | 40mb(전용 cold/frozen 노드는 전체 메모리에 따라 40mb~250mb) | dynamic | cluster | 노드당 복구 대역 상한(전용 cold/frozen 노드는 메모리 기반으로 자동 산정). | ↑ 복구가 빨라지지만 복구 트래픽이 서비스 I/O 를 잠식할 수 있습니다.<br>↓ 노드 교체·재기동 후 복구가 느려져 yellow 상태가 길어집니다. | INFO / WARNING | [Index recovery settings](https://www.elastic.co/docs/reference/elasticsearch/configuration-reference/index-recovery-settings) |
 | `indices.requests.cache.size` | 1% | static | node | shard request 캐시 크기(heap 대비). | ↑ heap 상주량이 늘어납니다.<br>↓ 집계 결과 캐시 효과가 줄어듭니다. | INFO / INFO | [Shard request cache settings](https://www.elastic.co/docs/reference/elasticsearch/configuration-reference/shard-request-cache-settings) |
 | `ingest.geoip.downloader.enabled` | true | dynamic | cluster | GeoIP DB 자동 다운로드. | 폐쇄망에서는 false 가 정상입니다. 이 경우 DB 를 수동으로 배포해야 geoip processor 가 동작합니다. | - | [GeoIP processor](https://www.elastic.co/docs/reference/enrich-processor/geoip-processor) |
+| `ingest.pipeline.max_pipeline_size` | 1mb | dynamic | cluster | 개별 pipeline의 최대 직렬화 크기입니다. | 생성과 수정 시 적용합니다. 원본 요청 본문 크기도 같은 한도로 별도 검사합니다. | - | [Ingest settings](https://www.elastic.co/docs/reference/elasticsearch/configuration-reference/ingest-settings) |
+| `ingest.pipeline.max_pipelines` | 10000 | dynamic | cluster | ingest pipeline 최대 개수입니다. | 한도를 낮추면 새 pipeline 생성이 제한될 수 있습니다. 기존 pipeline은 계속 실행됩니다. | - | [Ingest settings](https://www.elastic.co/docs/reference/elasticsearch/configuration-reference/ingest-settings) |
+| `ingest.pipeline.max_total_metadata_size` | 25mb | dynamic | cluster | 전체 pipeline의 직렬화 크기 합계 한도입니다. | 전체 크기를 늘리는 변경에 적용합니다. 크기가 같거나 작아지는 교체는 이 한도에 걸리지 않습니다. | - | [Ingest settings](https://www.elastic.co/docs/reference/elasticsearch/configuration-reference/ingest-settings) |
 | `logger.level` | INFO (공식 문서에 없음, Elasticsearch 소스 기준) | static | node | 시작 시 읽는 root 로그 레벨(노드 설정). | 바꾸려면 재기동이 필요합니다. 실행 중에 root 레벨을 바꾸려면 cluster settings API 로 logger._root 를 설정합니다. | INFO | [Miscellaneous cluster settings](https://www.elastic.co/docs/reference/elasticsearch/configuration-reference/miscellaneous-cluster-settings) |
 | `network.breaker.inflight_requests.limit` | 100% | dynamic | cluster | 수신 중인 요청(transport/HTTP) 크기 한도. | ↑ 대형 bulk 가 한꺼번에 들어와 heap 이 급증할 수 있습니다.<br>↓ 대형 요청이 거부됩니다. | WARNING / INFO | [Circuit breaker settings](https://www.elastic.co/docs/reference/elasticsearch/configuration-reference/circuit-breaker-settings) |
 | `node.processors` | 가용 프로세서 수(자동) | static | node | ES 가 인식하는 CPU 수(스레드풀 크기 산정 기준). | 실제보다 크게 잡으면 스레드가 과다해지고, 작게 잡으면 CPU 를 다 쓰지 못합니다. 컨테이너에서 CPU limit 과 맞출 때 사용합니다. | INFO | [Thread pool settings](https://www.elastic.co/docs/reference/elasticsearch/configuration-reference/thread-pool-settings) |

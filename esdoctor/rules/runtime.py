@@ -232,6 +232,9 @@ def _es_log_files(files):
     return out
 
 
+D_KNOWN = ("Elasticsearch 9.6.0 known issues", "https://www.elastic.co/docs/release-notes/elasticsearch/known-issues")
+
+
 def r_logs(ctx):
     """No logs/ directory → Info (LOG-000). If the bundle was collected in local/remote mode and diagnostics.log shows that the tool failed to match the target node, that failure is reported as the cause of the missing logs; otherwise the finding says the bundle has no server logs. If logs exist, scans only the last log_scan_bytes of each file, up to 40 files (gc.log* and duplicate _server.json excluded), for fixed patterns (OOM, long old GC, master not discovered, CircuitBreaking, rejected execution, watermark exceeded, node disconnected, mapping parse errors, etc.). The finding takes the highest severity among the detected patterns (LOG-001); none detected → OK."""
     files = ctx.b.log_files()
@@ -257,12 +260,15 @@ def r_logs(ctx):
     counts = collections.Counter()
     samples = {}
     scanned = 0
+    pek = 0
     files = _es_log_files(files)
     for rel in files[:40]:
         text = ctx.b.read_log(rel, ctx.t["log_scan_bytes"])
         if not text:
             continue
         scanned += 1
+        if ctx.exact_960:
+            pek += sum("cannot wrap PEK for disk" in line for line in text.splitlines())
         for pat, sev, label, hint in _LOG_PATTERNS:
             rx = re.compile(pat, re.IGNORECASE)
             label, hint = tr(label), tr(hint)
@@ -277,6 +283,10 @@ def r_logs(ctx):
             if n:
                 counts[(label, sev, hint)] += n
     out = []
+    if pek:
+        counts[("cannot wrap PEK for disk", Severity.WARNING, T("es96.pek"))] = pek
+    if not scanned:
+        return [Finding("LOG-000", CAT, Severity.INFO, T("es96.no_logs"), source="logs/")]
     if not counts:
         return [Finding("LOG-001", CAT, Severity.OK, T("rules.runtime.r_logs.09"),
                         observed=T("rules.runtime.r_logs.10") % scanned,
@@ -289,13 +299,17 @@ def r_logs(ctx):
         if Severity.ORDER[sev] < Severity.ORDER[worst]:
             worst = sev
     recs = [h for (_l, _s, h), _n in counts.most_common(5) if h]
+    if pek:
+        rows.sort(key=lambda r: r[0] != "cannot wrap PEK for disk")
+        if T("es96.pek") not in recs:
+            recs.insert(0, T("es96.pek"))
     out.append(Finding(
         "LOG-001", CAT, worst, T("rules.runtime.r_logs.11"),
         observed=T("rules.runtime.r_logs.12") % (scanned, len(counts)),
         impact=T("rules.runtime.r_logs.13"),
         recommend=" ".join(recs),
         evidence=table([T("rules.runtime.r_logs.14"), T("rules.runtime.r_logs.15"), T("rules.runtime.r_logs.16"), T("rules.runtime.r_logs.17")], rows[: ctx.t["top_n"]]),
-        source="logs/"))
+        refs=[D_KNOWN] if pek else [], source="logs/"))
     return out
 
 

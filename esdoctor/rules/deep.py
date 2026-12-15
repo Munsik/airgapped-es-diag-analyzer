@@ -178,26 +178,38 @@ def r_vector_mapping_actual(ctx):
 
 
 # ------------------------------------------------------------------ ILM policies
+def _policy_candidate(ctx, name, policy):
+    if ctx.is_system_index(name) or ctx.lookup_unmanaged(name) or ctx.dlm_managed(name):
+        return False
+    if dig(ctx.ilm_explain, name, "managed") is False:
+        return False
+    if ctx.backing_manager(name) == "Unmanaged":
+        return False
+    owner = ctx.ilm_policy_of(name)
+    return not owner or not policy or owner == policy
+
+
 def r_ilm_policies(ctx):
     """Rollover and delete configuration of the ILM policies used by user indices.
 
-    No max_primary_shard_size (or max_size) in the hot rollover → Warning (ILM-004): the official recommendation is rollover by shard size,
-    and max_age alone leaves small indices piling up depending on the ingest rate (a cause of OVS-002). A policy used by a data stream
-    with no rollover action at all is listed in ILM-004 too: that data stream never rolls over, its write index grows without limit and
-    the delete phase fails on it while older backing indices exist (or deletes the whole stream when it is the only one). Data streams
-    managed by data stream lifecycle are not counted as users of the policy here. max_primary_shard_size > 50GB → Warning (ILM-005).
-    No delete phase → Info (ILM-006, unlimited retention). Elastic-managed policies (_meta.managed=true) are checked like the others and marked "(Elastic managed)" in the table.
+    No size condition in the rollover or no rollover for an ILM stream → Warning (ILM-004).
+    max_primary_shard_size above the configured threshold → Warning (ILM-005).
+    No delete phase → Info (ILM-006). External rollover or deletion cannot be inferred.
     max_primary_shard_docs above 200,000,000 → Info (ILM-007): from 8.8 rollover always runs at 200M documents per shard, so a higher
     value has no effect (official). Before 8.8 there is no such implicit condition, so ILM-007 is not raised.
     """
     implicit = not ((0, 0, 0) < ctx.version_tuple < (8, 8, 0))
     no_size, too_big, no_delete, docs_noop = [], [], [], []
     no_rollover = False
+    non_ilm = {ds.get("name") for ds in dicts(ctx.data_streams)
+               if isinstance(ds.get("name"), str)
+               and ds.get("next_generation_managed_by") in ("Data stream lifecycle", "Unmanaged")}
     for pname, body in items(ctx.ilm_policies):
         if not isinstance(body, dict):
             continue
-        users = [i for i in strs(dig(body, "in_use_by", "indices")) if not ctx.is_system_index(i)]
-        users += [d for d in strs(dig(body, "in_use_by", "data_streams")) if not d.startswith(".")]
+        ds_users = [d for d in strs(dig(body, "in_use_by", "data_streams")) if not d.startswith(".") and d not in non_ilm]
+        users = [i for i in strs(dig(body, "in_use_by", "indices")) if _policy_candidate(ctx, i, pname)]
+        users += ds_users
         if not users:
             continue
         managed = str(dig(body, "policy", "_meta", "managed")).lower() == "true"
@@ -206,11 +218,6 @@ def r_ilm_policies(ctx):
             continue
         ro = dig(phases, "hot", "actions", "rollover")
         label = pname + (T("rules.deep.r_ilm_policies.01") if managed else "")
-        # data streams whose next generation data stream lifecycle manages (prefer_ilm false) do not run this policy's rollover
-        dlm_streams = set(str(ds.get("name")) for ds in dicts(ctx.data_streams)
-                          if "lifecycle" in str(ds.get("next_generation_managed_by") or "").lower()
-                          and "index lifecycle" not in str(ds.get("next_generation_managed_by") or "").lower())
-        ds_users = [d for d in strs(dig(body, "in_use_by", "data_streams")) if not d.startswith(".") and d not in dlm_streams]
         if not isinstance(ro, dict) and ds_users:
             no_size.append([label, T("rules.deep.r_ilm_policies.23"), len(users)])
             no_rollover = True
@@ -235,7 +242,7 @@ def r_ilm_policies(ctx):
             impact=T("rules.deep.r_ilm_policies.04") + (T("rules.deep.r_ilm_policies.24") if no_rollover else ""),
             recommend=T("rules.deep.r_ilm_policies.05") + (T("rules.deep.r_ilm_policies.25") if no_rollover else ""),
             evidence=table([T("rules.deep.r_ilm_policies.06"), T("rules.deep.r_ilm_policies.07"), T("rules.deep.r_ilm_policies.08")], no_size[: ctx.t["top_n"]]),
-            refs=[D_ILM, D_SHARDS], source="commercial/ilm_policies.json"))
+            refs=[D_ILM, D_SHARDS], source="commercial/ilm_policies.json / commercial/data_stream.json / commercial/ilm_explain.json / settings.json"))
     if too_big:
         out.append(Finding(
             "ILM-005", OPS, Severity.WARNING, T("rules.deep.r_ilm_policies.09"),
@@ -243,7 +250,7 @@ def r_ilm_policies(ctx):
             impact=T("rules.deep.r_ilm_policies.11"),
             recommend=T("rules.deep.r_ilm_policies.12"),
             evidence=table([T("rules.deep.r_ilm_policies.06"), "max_primary_shard_size", T("rules.deep.r_ilm_policies.13")], too_big[: ctx.t["top_n"]]),
-            refs=[D_ILM, D_SHARDS], source="commercial/ilm_policies.json"))
+            refs=[D_ILM, D_SHARDS], source="commercial/ilm_policies.json / commercial/data_stream.json / commercial/ilm_explain.json / settings.json"))
     if docs_noop:
         out.append(Finding(
             "ILM-007", OPS, Severity.INFO, T("rules.deep.r_ilm_policies.19"),
@@ -252,7 +259,7 @@ def r_ilm_policies(ctx):
             recommend=T("rules.deep.r_ilm_policies.22"),
             evidence=table([T("rules.deep.r_ilm_policies.06"), "max_primary_shard_docs", T("rules.deep.r_ilm_policies.13")],
                            docs_noop[: ctx.t["top_n"]]),
-            refs=[D_ILM, D_SHARDS], source="commercial/ilm_policies.json"))
+            refs=[D_ILM, D_SHARDS], source="commercial/ilm_policies.json / commercial/data_stream.json / commercial/ilm_explain.json / settings.json"))
     if no_delete:
         out.append(Finding(
             "ILM-006", OPS, Severity.INFO, T("rules.deep.r_ilm_policies.14"),
@@ -260,7 +267,7 @@ def r_ilm_policies(ctx):
             impact=T("rules.deep.r_ilm_policies.16"),
             recommend=T("rules.deep.r_ilm_policies.17"),
             evidence=table([T("rules.deep.r_ilm_policies.06"), T("rules.deep.r_ilm_policies.18"), T("rules.deep.r_ilm_policies.13")], no_delete[: ctx.t["top_n"]]),
-            refs=[D_ILM], source="commercial/ilm_policies.json"))
+            refs=[D_ILM], source="commercial/ilm_policies.json / commercial/data_stream.json / commercial/ilm_explain.json / settings.json"))
     return out
 
 
@@ -815,7 +822,7 @@ _PHASE_TIER = {"hot": "hot", "warm": "warm", "cold": "cold"}
 def _policy_indices(ctx, body, pname=None):
     """Indices that run the policy: in_use_by.indices plus the backing indices of in_use_by.data_streams whose own policy is this
     one (a backing index can run another policy after a template change); without a known policy the data stream rule decides."""
-    names = [i for i in strs(dig(body, "in_use_by", "indices")) if not ctx.is_system_index(i)]
+    names = [i for i in strs(dig(body, "in_use_by", "indices")) if _policy_candidate(ctx, i, pname)]
     for ds_name in strs(dig(body, "in_use_by", "data_streams")):
         if ds_name.startswith("."):
             continue
@@ -825,8 +832,7 @@ def _policy_indices(ctx, body, pname=None):
                     ix = i.get("index_name")
                     if not ix:
                         continue
-                    own = ctx.ilm_policy_of(ix) if pname else None
-                    if not own or own == pname:
+                    if _policy_candidate(ctx, ix, pname):
                         names.append(ix)
     return set(names)
 

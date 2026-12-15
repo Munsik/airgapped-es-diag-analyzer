@@ -80,6 +80,7 @@ _MAP = {
     "CLU-024": FACT, "ML-003": FACT, "OPS-004": FACT, "OPS-005": FACT, "OPS-006": FACT, "OPS-007": FACT,
     # meta
     "VER-001": FACT,
+    "ILM-010": FACT, "ING-003": OFFICIAL, "IDX-016": FACT, "SNP-008": FACT,
 }
 
 

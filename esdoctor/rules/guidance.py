@@ -490,7 +490,7 @@ def r_logsdb_adoption(ctx):
         known = ctx.index_setting(w, "index.mode") is not None or ds.get("index_mode") or \
             any(i.get("index_mode") for i in dicts(ds.get("indices"))) or w in ctx.index_settings
         mode = ctx.index_mode(w)
-        if not known or mode in ("logsdb", "time_series", "columnar", "logsdb_columnar"):
+        if not known or mode in BEST_COMPRESSION_MODES + ("time_series",):
             continue
         b = dig(ctx.indices_stats, w, "primaries", "store", "size_in_bytes")
         rows.append([name, w, mode, fmt_bytes(b) if b is not None else "-", ds.get("template") or "-"])
@@ -786,20 +786,20 @@ def r_replica_throughput(ctx):
 
 
 # index.store.preload that the vectordb_document index mode (9.5) sets on its own when the user leaves it unset
-# (IndexMode.VECTORDB_DOCUMENT_MODE_PRELOAD_EXTENSIONS in the Elasticsearch source).
+# (IndexMode.VECTORDB_MODE_PRELOAD_EXTENSIONS in the Elasticsearch source).
 VECTORDB_PRELOAD = ("cenivf", "veb", "veq", "vex")
 
 
 def r_store_preload(ctx):
     """Info if any index has index.store.preload set; Warning if the count is > preload_index_count_warn.
 
-    vectordb_document indices (9.5) get index.store.preload for their vector files automatically, so that exact value is not listed.
+    vectordb_document and vectordb_columnar indices get index.store.preload for their vector files automatically, so that exact value is not listed.
     """
     rows = []
     for name in ctx.index_settings.keys():
         v = ctx.index_setting(name, "index.store.preload")
-        if v and str(ctx.index_mode(name) or "").lower() == "vectordb_document" and \
-                tuple(sorted(x.strip() for x in (v if isinstance(v, list) else str(v).strip("[]").split(",")) if x.strip())) == VECTORDB_PRELOAD:
+        if v and str(ctx.index_mode(name) or "").lower() in ("vectordb_document", "vectordb_columnar") and \
+                tuple(sorted(x.strip() for x in (v if isinstance(v, list) else str(v).strip("[]").split(",")) if isinstance(x, str) and x.strip())) == VECTORDB_PRELOAD:
             continue
         if v:
             rows.append([name, str(v)])
@@ -907,7 +907,7 @@ def r_source_mode(ctx):
             synthetic.append([name, "index.mapping.source.mode: " + mode])
         elif not mode and isinstance(msumm, dict) and msumm.get("source_mode") == "synthetic":
             synthetic.append([name, "_source.mode: synthetic"])
-        elif not mode and mode_default and ctx.index_mode(name) in ("logsdb", "time_series", "columnar", "logsdb_columnar"):
+        elif not mode and mode_default and ctx.index_mode(name) in BEST_COMPRESSION_MODES + ("time_series",):
             synthetic.append([name, "index.mode: %s (%s)" % (ctx.index_mode(name), T("rules.guidance.r_source_mode.10"))])
     if disabled:
         disabled.sort()

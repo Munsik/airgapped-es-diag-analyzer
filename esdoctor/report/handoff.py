@@ -59,7 +59,7 @@ def _evidence(masker, ev):
 
 def render(result, masker, level, tool_version):
     """Summary as a Markdown string. Raises MaskLeak if an identifier survives masking."""
-    f = result.facts()
+    f = result.display_facts()
     c = result.counts
     mtext = masker.text
     md = []
@@ -84,6 +84,8 @@ def render(result, masker, level, tool_version):
     else:
         md.append(T("report.handoff.render.13")
                   % level)
+    md.append("")
+    md.extend("> " + line + "  " for line in result.scope_lines())
     md.append("")
 
     md.append(T("report.handoff.render.14"))

@@ -5,6 +5,15 @@ English · [한국어](CHANGELOG.ko.md)
 This file follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 Each entry is written as "previous behavior → current behavior (reason)". Use it to trace why a result differs from an earlier report.
 
+## [0.15.0] - 2026-12-16
+
+126 single-bundle rules and 11 bundle-comparison rules, 188 finding IDs excluding comparisons, 104 settings in the knowledge base.
+
+- Check minimum lifecycle, ingest count limits and deprecated routing and S3 options. Separate lookup, DLM and existing ILM ownership.
+- Account for vectordb_columnar defaults and the 9.6.0 PEK log signature. Distinguish absent activity counters from zero.
+- Show analysis scope and validation limits. JSON adds `scope` and the `partial` grade. HTML filters by evidence basis, opens matching rows and offers a reset.
+- [Evidence](COVERAGE.md#es96) comes from official docs and source. 9.6.0 validation uses synthetic bundles.
+
 ## [0.14.3] - 2026-10-03
 
 A zero-base review of every finding's logic. Each rule was read again against the Elasticsearch source (8.x and 9.5), the support-diagnostics file layout and the official docs. Confirmed errors were fixed; findings that change are listed below.

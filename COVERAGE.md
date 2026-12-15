@@ -4,7 +4,7 @@ English · [한국어](COVERAGE.ko.md)
 
 > This table shows which rule covers each item in the Elastic documentation, or why the item cannot be evaluated.
 > For the exact conditions and thresholds of each rule, see [RULES.md](RULES.md). For the change history, see [CHANGELOG.md](CHANGELOG.md).
-> Reference version: Elasticsearch 9.5 documentation (checked 2026-10).
+> Reference version: Elasticsearch 9.6 documentation (checked 2026-12).
 > Validation scope: tested on real bundles in **api mode** (ECH 9.4.4 and 9.5.3) and **local mode** (self-managed 8.19.21, single node). Remote mode and multi-node local mode are not validated yet.
 
 Each item in the Elastic documentation was checked one by one. Items that a diagnostics bundle can prove are implemented as rules.
@@ -16,6 +16,27 @@ Status labels
 - **Not possible**: the bundle has no data for this item, so the report does not cover it (check on site)
 
 ---
+
+<a id="es96"></a>
+
+## Elasticsearch 9.6.0 review and validation scope
+
+The review covers changes to the 9.5 baseline in the [breaking changes](https://www.elastic.co/docs/release-notes/elasticsearch/breaking-changes), [deprecations](https://www.elastic.co/docs/release-notes/elasticsearch/deprecations) and [known issues](https://www.elastic.co/docs/release-notes/elasticsearch/known-issues). No real 9.6.0 bundle was tested.
+
+| Topic | Evidence and limits | On-site check |
+| --- | --- | --- |
+| [Lookup and lifecycle](https://github.com/elastic/elasticsearch/blob/v9.6.0/server/src/main/java/org/elasticsearch/cluster/metadata/DataStream.java#L1531-L1553) | Exclude lookup from ILM-003 and policy users from 9.6. A metrics name alone cannot establish ownership. | Compare next generation and backing index managers in `GET _data_stream/<name>` with `GET <index>/_ilm/explain`. |
+| [Minimum lifecycle](https://www.elastic.co/docs/manage-data/lifecycle/data-stream/dlm-minimum-lifecycle) | ILM-010 requires positive evidence for the next generation. Rollover and tail merging do not imply deletion, even with global retention. COST-004 ignores inactive ILM policies. | Check `GET <name>/_lifecycle/explain`, `index.lifecycle.prefer_ilm` and external deletion jobs. |
+| [Ingest limits](https://www.elastic.co/docs/reference/elasticsearch/configuration-reference/ingest-settings) | ING-003 concerns creation only. A count at or above the default of 10,000 with no measured limit gives Info. | Compare `GET _ingest/pipeline` with cluster settings. Defaults are 1mb per pipeline and 25mb total. JSON file size cannot establish request or serialized sizes. |
+| [Vector mode](https://www.elastic.co/docs/reference/elasticsearch/mapping-reference/dense-vector) | Recognize vectordb_columnar codec, synthetic _source and automatic preload. Query cache stays enabled by default. | See [IndexMode](https://github.com/elastic/elasticsearch/blob/v9.6.0/server/src/main/java/org/elasticsearch/index/IndexMode.java) and [IndexModule](https://github.com/elastic/elasticsearch/blob/v9.6.0/server/src/main/java/org/elasticsearch/index/IndexModule.java#L137-L154). Client handling of dense_vector fields formats is outside this bundle. |
+| [Routing](https://www.elastic.co/docs/reference/elasticsearch/index-settings/index-modules) and S3 | IDX-016 and SNP-008 report recorded settings only. number_of_routing_shards does not affect document routing on indices created in 9.4.0 or later. | Review creation versions, templates, Upgrade Assistant and [S3 client settings](https://github.com/elastic/elasticsearch/blob/v9.6.0/modules/repository-s3/src/main/java/org/elasticsearch/repositories/s3/S3ClientSettings.java). Remote connections cannot establish CCS chaining. |
+| Cluster state encryption on 9.6.0 | LOG-001 requires `cannot wrap PEK for disk` in the scanned log window. It cannot establish an ongoing outage or key loss. | Follow the recovery guide in known issues. Check each node locally without collecting or sharing passwords. |
+
+**Validation before customer use**
+
+1. Compare [collection endpoints](https://github.com/elastic/support-diagnostics/blob/f5bc314263842f9b2f9d9717cc7dc2dd46e2c127/src/main/resources/elastic-rest.yml) with real 9.6.0 api and local bundles on site.
+2. Check ILM and DLM ownership, limit boundaries, lookup exclusions and vector defaults against original responses. Verify missing inputs and 403 responses do not appear as passes.
+3. Compare both languages, JSON and masked summaries. Reproduce discrepancies with a minimal synthetic case and rerun checks without exporting the original data.
 
 ## 1. Important settings configuration
 `https://www.elastic.co/docs/deploy-manage/deploy/self-managed/important-settings-configuration`

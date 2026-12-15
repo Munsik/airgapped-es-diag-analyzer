@@ -106,12 +106,8 @@ def r_datastream_small_rollover(ctx):
 
     Excluding the write index and partial (frozen) mounted backing indices (whose size is the cache size), if there are
     ds_min_backing_indices or more backing indices and the median size per primary shard is
-    below ds_small_backing_shard_gb, the data stream is listed. When its ILM rollover has no size or document condition
-    (max_primary_shard_size, max_size, max_docs, max_primary_shard_docs) the cause is rollover on age alone → Warning. When such a
-    condition exists (the built-in logs@lifecycle and metrics@lifecycle policies, and data stream lifecycle, roll over at 50GB per
-    primary shard) the stream simply receives little data → Info, and the advice is a longer max_age or fewer data streams. A stream
-    whose next generation is managed by data stream lifecycle is judged by the lifecycle; when the policy or its rollover action is
-    not in the bundle, or the stream has neither ILM nor lifecycle, the cause is shown as unknown or no automatic rollover (Info).
+    below ds_small_backing_shard_gb, the data stream is listed. Only a max_age without a size or document maximum
+    in ILM raises a warning. No actual rollover trigger is inferred from size.
     Data streams Elasticsearch manages for itself (ilm-history-*) are skipped.
     """
     rows = []
@@ -138,16 +134,21 @@ def r_datastream_small_rollover(ctx):
             lc = ds.get("lifecycle")
             dlm = "lifecycle" in str(ds.get("next_generation_managed_by") or "").lower() \
                 and "index lifecycle" not in str(ds.get("next_generation_managed_by") or "").lower()
-            if pol and not dlm:
+            if dlm:
+                pol = None
+                label = T("es96.minimum") if ctx.minimum_lifecycle(ds) else T("es96.dlm")
+            elif pol:
                 ro = ctx.rollover_conditions(pol)
                 if not ro:
                     label = T("rules.sharding.r_datastream_small_rollover.13")    # policy or rollover action not in the bundle
                 elif any(ro.get(k) for k in ("max_primary_shard_size", "max_size", "max_docs", "max_primary_shard_docs")):
                     label = T("rules.sharding.r_datastream_small_rollover.10")
-                else:
+                elif ro.get("max_age"):
                     label = T("rules.sharding.r_datastream_small_rollover.11")
+                else:
+                    label = T("rules.sharding.r_datastream_small_rollover.13")
             elif isinstance(lc, dict) and str(lc.get("enabled", True)).lower() != "false":
-                label = T("rules.sharding.r_datastream_small_rollover.10")    # data stream lifecycle: 50GB per primary shard
+                label = T("es96.dlm")
             else:
                 label = T("rules.sharding.r_datastream_small_rollover.14")    # neither ILM nor lifecycle: no automatic rollover
             rows.append([name, n_backing, fmt_bytes(med), pol or "-",

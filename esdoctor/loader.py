@@ -26,6 +26,7 @@ class Bundle(object):
         self._zip = None
         self._names = []        # relative paths inside the bundle
         self._cache = {}
+        self._unreadable = set()
         self._root = ""
         if os.path.isdir(path):
             self._load_dir(path)
@@ -85,6 +86,11 @@ class Bundle(object):
     def exists(self, name):
         return self.resolve(name) is not None
 
+    def available(self, name):
+        """A file may exist but have failed parsing earlier in Context._build."""
+        rel = self.resolve(name)
+        return rel is not None and rel not in self._unreadable
+
     def text(self, name, errors="replace"):
         rel = self.resolve(name)
         if rel is None:
@@ -112,10 +118,12 @@ class Bundle(object):
         try:
             raw = self._read_raw(rel)
         except Exception:
+            self._unreadable.add(rel)
             return default
         if raw.startswith(b"\xef\xbb\xbf"):
             raw = raw[3:]
         if not raw.strip():
+            self._unreadable.add(rel)
             return default
         try:
             obj = json.loads(raw.decode("utf-8", "replace"))
@@ -128,10 +136,12 @@ class Bundle(object):
                 try:
                     rows.append(json.loads(ln))
                 except ValueError:
+                    self._unreadable.add(rel)
                     return default
             obj = rows if rows else default
         del raw
-        if _is_error_body(obj):
+        if obj is None or _is_error_body(obj):
+            self._unreadable.add(rel)
             # the diagnostics tool saves a failed API call's error response under the same file name: treat it as missing
             obj = default
         if cache:

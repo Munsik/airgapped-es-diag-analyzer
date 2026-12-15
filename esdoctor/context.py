@@ -225,6 +225,11 @@ class NodeView(object):
         return default if v is None else v
 
 
+def _supports_es96(version):
+    match = re.fullmatch(r"9\.(\d{1,3})\.\d+", str(version))
+    return bool(match and int(match.group(1)) >= 6)
+
+
 class Context(object):
     def __init__(self, bundle, thresholds):
         self.b = bundle
@@ -355,6 +360,11 @@ class Context(object):
             self.diag_type = m.group(1)
         self.has_logs = bool(b.log_files())
         self.deployment = self._detect_deployment()
+        # Do not assume a cluster-wide upgrade during a rolling restart.
+        versions = [self.version] + [n.version for n in self.nodes if n.version]
+        self.es96 = all(_supports_es96(v) for v in versions)
+        self.es96_withheld = not self.es96 and any(_supports_es96(v) for v in versions)
+        self.exact_960 = all(v == "9.6.0" for v in versions)
 
     def _detect_deployment(self):
         """Tells ECH/ECE/ECK/self-managed apart. Settings managed by the orchestrator cannot be changed by the customer."""
@@ -477,7 +487,7 @@ class Context(object):
             if not summ.get("timestamp"):
                 return False
             idx, dv = summ.get("ts_index", True), summ.get("ts_dv", True)
-            skip = dv and self.index_mode(index) in ("logsdb", "time_series", "logsdb_columnar", "columnar")
+            skip = dv and self.index_mode(index) in ("logsdb", "time_series", "logsdb_columnar", "columnar", "vectordb_columnar")
             if self.version_tuple >= (9, 3, 0):
                 return bool(idx or skip)
             if self.version_tuple >= (9, 1, 0):
@@ -588,10 +598,12 @@ class Context(object):
         """Data stream dict that has this backing index, or None."""
         if getattr(self, "_ds_of", None) is None:
             self._ds_of = {}
+            self._backing = {}
             for ds in dicts(self.data_streams):
                 for i in dicts(ds.get("indices")):
-                    if i.get("index_name"):
+                    if isinstance(i.get("index_name"), str):
                         self._ds_of[i["index_name"]] = ds
+                        self._backing[i["index_name"]] = i
         return self._ds_of.get(name)
 
     def stream_of(self, name):
@@ -602,8 +614,8 @@ class Context(object):
         if getattr(self, "_fs_of", None) is None:
             self._fs_of = {}
             for d in dicts(self.data_streams):
-                for i in dicts((d.get("failure_store") or {}).get("indices")):
-                    if i.get("index_name"):
+                for i in dicts(dig(d, "failure_store", "indices")):
+                    if isinstance(i.get("index_name"), str):
                         self._fs_of[i["index_name"]] = d
         return self._fs_of.get(name)
 
@@ -627,48 +639,61 @@ class Context(object):
         if not v:
             ds = self.data_stream_of(name)
             if ds:
-                for i in dicts(ds.get("indices")):
-                    if i.get("index_name") == name and i.get("index_mode"):
-                        v = i.get("index_mode")
-                        break
-                v = v or ds.get("index_mode")
+                v = self._backing[name].get("index_mode") or ds.get("index_mode")
         return str(v or "standard").lower()
 
+    def backing_manager(self, name):
+        return self._backing[name].get("managed_by") if self.data_stream_of(name) else None
+
+    def lookup_unmanaged(self, name):
+        return self.es96 and self.index_mode(name) == "lookup"
+
+    def minimum_lifecycle(self, ds):
+        """Positive evidence for the next generation only. Older indices can still run ILM."""
+        return (self.es96 and isinstance(ds, dict) and ds.get("minimum_lifecycle_enabled") is True
+                and ds.get("next_generation_managed_by") == "Data stream lifecycle"
+                and ds.get("lifecycle") is None)
+
     def ilm_policy_of(self, name):
-        """ILM policy name managing the index, or None: from ILM explain when the index is there, else index.lifecycle.name, else
-        the ilm_policy of its data stream backing entry when that entry says ILM manages it."""
+        """Use actual ownership before the configured policy or stream template."""
+        if self.lookup_unmanaged(name):
+            return None
         ex = (self.ilm_explain or {}).get(name)
-        if isinstance(ex, dict):
-            # managed=false with a policy name means data stream lifecycle wins (prefer_ilm false): ILM does not run it
-            return ex.get("policy") if ex.get("managed") else None
-        pol = self.index_setting(name, "index.lifecycle.name")
-        if pol:
-            return pol
-        for ds in dicts(self.data_streams):
-            for i in dicts(ds.get("indices")):
-                if i.get("index_name") == name:
-                    return i.get("ilm_policy") if "index lifecycle" in str(i.get("managed_by") or "").lower() else None
-        return None
+        if isinstance(ex, dict) and ex.get("managed") is False:
+            return None
+        if self.dlm_managed(name):
+            return None
+        if isinstance(ex, dict) and ex.get("managed") is True and ex.get("policy"):
+            return ex["policy"]
+        entry = self._backing[name] if self.data_stream_of(name) else {}
+        if entry.get("managed_by") == "Unmanaged":
+            return None
+        return self.index_setting(name, "index.lifecycle.name") or (
+            entry.get("ilm_policy") if entry.get("managed_by") == "Index Lifecycle Management" else None)
 
     def dlm_managed(self, name):
-        """Whether a backing index is managed by data stream lifecycle (not ILM): the backing index entry says so (8.11+), or the
-        data stream has an enabled lifecycle and no ILM policy. Failure store indices (.fs-) are managed by data stream lifecycle
-        (their entry under failure_store says so)."""
-        if name.startswith(".fs-"):
-            for ds in dicts(self.data_streams):
-                for i in dicts((ds.get("failure_store") or {}).get("indices")):
-                    if i.get("index_name") == name:
-                        return "ilm" not in str(i.get("managed_by") or "").lower() \
-                            and "index lifecycle" not in str(i.get("managed_by") or "").lower()
-        ds = self.data_stream_of(name)
-        if not isinstance(ds, dict):
+        """Resolve each backing index separately, never copying next_generation_managed_by."""
+        if self.lookup_unmanaged(name):
             return False
-        for i in dicts(ds.get("indices")):
-            if i.get("index_name") == name and i.get("managed_by"):
-                return "lifecycle" in str(i.get("managed_by")).lower() and "ilm" not in str(i.get("managed_by")).lower() \
-                    and "index lifecycle" not in str(i.get("managed_by")).lower()
+        ds = self.stream_of(name)
+        if not ds:
+            return False
+        if name.startswith(".fs-"):
+            for i in dicts(dig(ds, "failure_store", "indices")):
+                if i.get("index_name") == name:
+                    return i.get("managed_by") in (None, "Data stream lifecycle")
+            return False
+        if dig(self.ilm_explain, name, "managed") is True:
+            return False
+        manager = self._backing.get(name, {}).get("managed_by")
+        if manager:
+            return str(manager).lower() == "data stream lifecycle"
         lc = ds.get("lifecycle")
-        return isinstance(lc, dict) and str(lc.get("enabled", True)).lower() != "false" and not ds.get("ilm_policy")
+        enabled = isinstance(lc, dict) and str(lc.get("enabled", True)).lower() != "false"
+        if not enabled and not (self.es96 and ds.get("minimum_lifecycle_enabled") is True and lc is None):
+            return False
+        policy = self.index_setting(name, "index.lifecycle.name") or ds.get("ilm_policy")
+        return not policy or str(self.index_setting(name, "index.lifecycle.prefer_ilm")).lower() == "false"
 
     def rollover_conditions(self, policy):
         """Rollover action of the hot phase of an ILM policy as a dict ({} when there is none)."""
