@@ -257,7 +257,7 @@ def _capacity(findings):
 
 def summarize(ctx, findings):
     """List of row dicts, one per question. Empty when only some rule modules ran (the summary would be partial)."""
-    if getattr(ctx, "only_modules", None):
+    if getattr(ctx, "only_modules", None) or not ctx.versions.matched:
         return []
     fs = list(findings)
     return [_ingest(ctx, fs), _search(ctx, fs), _storage(fs), _restart(fs), _capacity(fs)]

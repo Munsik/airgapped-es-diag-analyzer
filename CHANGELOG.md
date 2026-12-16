@@ -9,8 +9,10 @@ Each entry is written as "previous behavior → current behavior (reason)". Use 
 
 126 single-bundle rules and 11 bundle-comparison rules, 188 finding IDs excluding comparisons, 104 settings in the knowledge base.
 
+- Reconcile version evidence and limit advice when uncertain. Resolve queues by node, mmap guidance by release and mapping defaults by creation ID. Suppress finding deltas across upgrades.
+- Link 202 finding IDs to official references in console, Markdown, HTML, JSON and masked Support summaries.
 - Check minimum lifecycle, ingest count limits and deprecated routing and S3 options. Separate lookup, DLM and existing ILM ownership.
-- Account for vectordb_columnar defaults and the 9.6.0 PEK log signature. Distinguish absent activity counters from zero.
+- Account for vectordb_columnar defaults and the PEK signature on 9.5.0 through 9.5.8 and 9.6.0. Distinguish absent activity counters from zero.
 - Show analysis scope and validation limits. JSON adds `scope` and the `partial` grade. HTML filters by evidence basis, opens matching rows and offers a reset.
 - [Evidence](COVERAGE.md#es96) comes from official docs and source. 9.6.0 validation uses synthetic bundles.
 

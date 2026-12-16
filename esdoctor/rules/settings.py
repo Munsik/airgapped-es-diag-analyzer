@@ -11,6 +11,7 @@ import collections
 from ..i18n import T
 from ..model import Finding, Severity, table
 from ..util import items, num
+from ..versions import release
 from ..settings_kb import DOCS, _norm, compare, default_for, effect_of, lookup, risk_of
 
 CAT = "settings"
@@ -83,6 +84,16 @@ def _worst(sevs):
     return sorted(sevs, key=lambda s: order.get(s, 9))[0] if sevs else Severity.INFO
 
 
+def _available(key, version):
+    # A key in a template or yml is not proof that this build accepts it.
+    if key in ("ingest.pipeline.max_pipelines", "ingest.pipeline.max_pipeline_size",
+               "ingest.pipeline.max_total_metadata_size", "data_streams.lifecycle.minimum.enabled"):
+        return version >= (9, 6, 0)
+    if key in ("cluster.routing.allocation.balance.write_load", "cluster.routing.allocation.balance.disk_usage"):
+        return version >= (8, 6, 0)
+    return True
+
+
 def r_cluster_setting_changes(ctx):
     """Compares every cluster setting explicitly set in persistent / transient with the official default.
 
@@ -92,10 +103,17 @@ def r_cluster_setting_changes(ctx):
     No changes → OK.
     """
     rows, sevs, docs, same = [], [], set(), []
+    unavailable = False
     for scope in ("transient", "persistent"):
         for key, val in sorted(_flat(ctx.cluster_settings.get(scope) or {}).items()):
+            if not _available(key, ctx.version_tuple):
+                ctx.uncertain_defaults.add((scope, key))
+                unavailable = True
+                continue
             changed, direction, spec, default, dsrc = compare(key, val, default=default_for(key, ctx))
             if not changed:
+                if spec:
+                    docs.add(spec["doc"])
                 same.append([scope, key, str(val)])
                 continue
             kind = spec["kind"] if spec else "-"
@@ -120,7 +138,7 @@ def r_cluster_setting_changes(ctx):
             recommend=T("rules.settings.r_cluster_setting_changes.09"),
             evidence=table([T("rules.settings.r_cluster_setting_changes.10"), T("rules.settings.r_cluster_setting_changes.11"), T("rules.settings.r_cluster_setting_changes.12"), T("rules.settings.r_cluster_setting_changes.13"), T("rules.settings.r_cluster_setting_changes.14"), T("rules.settings.r_cluster_setting_changes.15"), T("rules.settings.r_cluster_setting_changes.16")], rows),
             refs=_refs("put", *sorted(docs)), source="cluster_settings.json"))
-    else:
+    elif not unavailable:
         out.append(Finding("SET-001", CAT, Severity.OK, T("rules.settings.r_cluster_setting_changes.17"),
                            observed=T("rules.settings.r_cluster_setting_changes.18"),
                            refs=_refs("put"), source="cluster_settings.json"))
@@ -131,7 +149,7 @@ def r_cluster_setting_changes(ctx):
                      + ((T("rules.settings.r_cluster_setting_changes.04") % ctx.deployment) if ctx.orchestrated else ""),
             impact=T("rules.settings.r_cluster_setting_changes.21"),
             recommend=T("rules.settings.r_cluster_setting_changes.22"),
-            evidence=table([T("rules.settings.r_cluster_setting_changes.11"), T("rules.settings.r_cluster_setting_changes.10"), T("rules.settings.r_cluster_setting_changes.23")], same), refs=_refs("put"), source="cluster_settings.json"))
+            evidence=table([T("rules.settings.r_cluster_setting_changes.11"), T("rules.settings.r_cluster_setting_changes.10"), T("rules.settings.r_cluster_setting_changes.23")], same), refs=_refs("put", *sorted(docs)), source="cluster_settings.json"))
     return out
 
 
@@ -182,7 +200,16 @@ def r_node_setting_changes(ctx):
             spec = lookup(k)
             if not spec:
                 continue
-            changed, direction, spec, default, _src = compare(k, v, default=default_for(k, ctx, node=n))
+            if not _available(k, release(n.version)):
+                ctx.uncertain_defaults.add((n.name, k))
+                continue
+            if not ctx.versions.matched and k not in ("thread_pool.write.queue_size", "thread_pool.search.queue_size"):
+                continue
+            resolved = default_for(k, ctx, node=n)
+            if k in ("thread_pool.write.queue_size", "thread_pool.search.queue_size") and resolved is None:
+                ctx.uncertain_defaults.add((n.name, k))
+                continue
+            changed, direction, spec, default, _src = compare(k, v, default=resolved)
             if not changed:
                 continue
             alloc = num(n.info, "os", "allocated_processors") or n.processors
@@ -197,15 +224,15 @@ def r_node_setting_changes(ctx):
                         continue        # Same as the auto-computed value, so not a change
                 except (TypeError, ValueError):
                     pass
-            agg.setdefault((k, str(v)), {"nodes": [], "spec": spec, "dir": direction, "default": default})
-            agg[(k, str(v))]["nodes"].append(n.name)
+            agg.setdefault((k, str(v), n.version, default), {"nodes": [], "spec": spec, "dir": direction, "default": default})
+            agg[(k, str(v), n.version, default)]["nodes"].append(n.name)
     if not agg:
         return []
     rows, sevs, docs = [], [], set()
-    for (k, v), info in agg.items():
+    for (k, v, version, _), info in agg.items():
         spec = info["spec"]
         ded = _dedicated_note(k)
-        rows.append([k, str(info["default"]), v, spec["kind"], T("rules.settings.r_node_setting_changes.01") % len(info["nodes"]),
+        rows.append([k, str(info["default"]), v, spec["kind"], T("rules.settings.r_node_setting_changes.01") % len(info["nodes"]) + " · ES " + version,
                      spec["meaning"], effect_of(spec, info["dir"]) + ((T("rules.settings.r_node_setting_changes.02") % ded) if ded else "")])
         if not ded:
             sevs.append(_SEV.get(risk_of(spec, info["dir"]), Severity.INFO))
@@ -303,16 +330,20 @@ def r_index_setting_changes(ctx):
                     dlm = ctx.dlm_managed(name)
                 if dlm:
                     continue        # set by data stream lifecycle (DataStreamLifecycleService target merge settings)
-            changed, direction, spec, default, _src = compare(k, v, default=default_for(k, ctx, index=name))
+            resolved = default_for(k, ctx, index=name)
+            if k == "index.mapping.nested_fields.limit" and resolved is None:
+                ctx.uncertain_defaults.add((name, k))
+                continue
+            changed, direction, spec, default, _src = compare(k, v, default=resolved)
             if not changed:
                 continue
-            key = (k, str(v))
+            key = (k, str(v), default)
             agg.setdefault(key, {"idx": [], "spec": spec, "dir": direction, "default": default})
             agg[key]["idx"].append(name)
     if not agg:
         return []
     rows, sevs, docs = [], [], set()
-    for (k, v), info in sorted(agg.items(), key=lambda kv: (kv[0][0], -len(kv[1]["idx"]))):
+    for (k, v, _), info in sorted(agg.items(), key=lambda kv: (kv[0][0], -len(kv[1]["idx"]))):
         spec = info["spec"]
         sample = ", ".join(info["idx"][:3]) + (T("rules.settings.r_index_setting_changes.01") % (len(info["idx"]) - 3) if len(info["idx"]) > 3 else "")
         ded = _dedicated_note(k)

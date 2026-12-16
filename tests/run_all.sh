@@ -18,6 +18,7 @@ run "bottleneck summary and cost (no bundle)"    python3 tests/test_bottleneck_c
 run "official doc audit fixes (no bundle)"      python3 tests/test_doc_audit.py
 run "Elasticsearch 9.5 baseline (no bundle)"     python3 tests/test_es95.py
 run "Elasticsearch 9.6 and report scope"          python3 tests/test_es96.py
+run "version and official link coverage"          python3 tests/test_versions.py
 run "zero-base logic audit (no bundle)"          python3 tests/test_audit_0143.py
 run "final review fixes (no bundle)"             python3 tests/test_audit_final.py
 if [ -n "$B" ]; then

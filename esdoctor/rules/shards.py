@@ -453,13 +453,15 @@ def r_mapping_limits(ctx):
             raw = ctx.index_setting(name, "index.mapping.total_fields.ignore_dynamic_beyond_limit")
             if raw is None:
                 raw = default_for("index.mapping.total_fields.ignore_dynamic_beyond_limit", ctx, index=name)
+            if raw is None:
+                ctx.uncertain_defaults.add((name, "index.mapping.total_fields.ignore_dynamic_beyond_limit"))
             ign = str(raw).lower() == "true"
             ignored += 1 if ign else 0
             meta = ((ctx.stream_of(name) or {}).get("_meta") or {})
             product = isinstance(meta, dict) and bool(meta.get("package") or meta.get("managed_by") == "fleet")
             if product and not ign:
                 packaged += 1   # limit set by an Elastic integration package: product-set, not a mapping explosion
-            rows.append([name, fmt_num(lim), "true" if ign else "false",
+            rows.append([name, fmt_num(lim), "true" if ign else "false" if raw is not None else "-",
                          T("rules.shards.r_mapping_limits.09") if product else "-"])
     total_fields = dig(ctx.cluster_stats, "indices", "mappings", "total_field_count")
     out = []
@@ -829,7 +831,7 @@ def r_translog_uncommitted(ctx):
     uncommitted size per assigned shard copy (index total / copies) at or above the effective threshold → Warning: flushes are not
     keeping up, and recovery of those shards will replay that much.
     """
-    old = (0, 0, 0) < ctx.version_tuple < (8, 8, 0)     # unknown version: assume the current default
+    old = (0, 0, 0) < ctx.version_tuple < (8, 8, 0)
     default = parse_bytes(ctx.t["translog_flush_threshold_default"] if not old
                           else ctx.t["translog_flush_threshold_legacy"]) or 10 * 1024 ** 3
     disk = dict((n.name, n.disk_path_total) for n in ctx.nodes if n.disk_path_total)

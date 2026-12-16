@@ -11,7 +11,7 @@ CAT = "cluster"
 DOC_ALLOC = (N_("rules.cluster._.01"),
              "https://www.elastic.co/docs/troubleshoot/elasticsearch/diagnose-unassigned-shards")
 DOC_HEALTH = (N_("rules.cluster._.02"),
-              "https://www.elastic.co/docs/api/doc/elasticsearch/operation/operation-cluster-health")
+              "https://www.elastic.co/docs/api/elasticsearch/v9/operation/operation-cluster-health")
 DOC_SIZE = (N_("rules.cluster._.03"),
             "https://www.elastic.co/docs/deploy-manage/production-guidance/optimize-performance/size-shards")
 
@@ -233,7 +233,7 @@ def r_master_quorum(ctx):
 def r_version_consistency(ctx):
     """More than 1 ES version across nodes → Warning (CLU-008). Major version < eol_major_below → Warning (CLU-009). More than 1 JVM version across nodes → Warning (CLU-010)."""
     out = []
-    vers = collections.Counter(n.version for n in ctx.nodes if n.version)
+    vers = collections.Counter(n.version for n in ctx.nodes if isinstance(n.version, str) and n.version)
     if len(vers) > 1:
         out.append(Finding(
             "CLU-008", CAT, Severity.WARNING, T("rules.cluster.r_version_consistency.01"),

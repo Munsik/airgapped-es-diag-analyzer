@@ -15,6 +15,16 @@ Elastic 공식 문서의 항목을 하나씩 대조해, 진단 번들로 판정 
 
 ---
 
+<a id="versions"></a>
+
+## 고객 번들별 판정 기준과 검증 절차
+
+1. [루트 API](https://www.elastic.co/docs/api/elasticsearch/v9/operation/operation-info), 제품 매니페스트, [노드 정보](https://www.elastic.co/docs/api/elasticsearch/v9/operation/operation-nodes-info)의 버전과 수집 노드 수를 대조합니다. 패치 혼재도 표시합니다. [롤링 업그레이드](https://www.elastic.co/docs/deploy-manage/upgrade/deployment-or-cluster/elasticsearch) 중이라면 완료 후 재수집합니다. Serverless가 식별되면 Stack 기본값 비교를 중단합니다.
+2. `scope.versions`, `scope.excluded`, `skipped_rules`와 규칙 오류를 구분합니다. `scope.uncertain_defaults`는 근거가 부족해 보류한 대상·설정 조합 수입니다. 운영상 치명·주의는 제한된 평가에서도 노출됩니다. 버전 차이로 신규·해소 판정을 생략해도 수집된 누적 카운터와 구간 변화는 따로 검토합니다.
+3. [8.x 보관 문서와 9.x 통합 문서 정책](https://www.elastic.co/docs/get-started/versioning-availability)에 맞춰 링크를 선택합니다. 7.17은 보관 문서를 연결하되 제한된 관측만 제공합니다. 8.0~8.19와 7.17의 문서 경로는 [Elastic 보관 문서 트리](https://github.com/elastic/built-docs/tree/1dc2ecdce06ce70357f1f1d5ca9a9dc3837d38e2/html/en/elasticsearch/reference)에서 확인했습니다. 문서 경로 검증은 모든 과거 패치의 동작 검증과 별개입니다. 보고서는 오프라인으로 생성되며 링크를 직접 열 때 인터넷 접속이 필요합니다.
+4. [노드별 큐](https://www.elastic.co/docs/reference/elasticsearch/configuration-reference/thread-pool-settings)는 할당 CPU와 노드 버전으로 대조합니다. [mmap](https://www.elastic.co/docs/deploy-manage/deploy/cloud-on-k8s/virtual-memory)은 수집 호스트의 값으로 봅니다. [매핑 한도](https://www.elastic.co/docs/reference/elasticsearch/index-settings/mapping-limit)와 [벡터](https://www.elastic.co/docs/reference/elasticsearch/mapping-reference/dense-vector)는 명시값과 인덱스 생성 ID로 판단합니다. 내부 ID는 제품 버전 숫자와 다릅니다. [MapperService](https://github.com/elastic/elasticsearch/blob/v9.6.0/server/src/main/java/org/elasticsearch/index/mapper/MapperService.java#L109-L117), [DenseVectorFieldMapper](https://github.com/elastic/elasticsearch/blob/v9.6.0/server/src/main/java/org/elasticsearch/index/mapper/vectors/DenseVectorFieldMapper.java#L375-L383), [IndexVersions](https://github.com/elastic/elasticsearch/blob/v9.6.0/server/src/main/java/org/elasticsearch/index/IndexVersions.java)를 함께 확인했습니다.
+5. [알려진 문제](https://www.elastic.co/docs/release-notes/elasticsearch/known-issues)는 버전과 관측 증거를 함께 확인합니다. PEK 문구는 9.5.9 및 9.6.1 수정 경계를 적용합니다. 매핑만으로 HNSW 그래프가 실제로 어떤 값으로 생성됐는지, 특정 질의가 잘못된 결과를 냈는지 판정하지 않습니다. 고객 원본과 마스킹 매핑 파일은 공유하지 말고 외부 전달 전 요약을 직접 검토합니다.
+
 <a id="es96"></a>
 
 ## Elasticsearch 9.6.0 변경 사항과 검증 범위
@@ -28,7 +38,7 @@ Elastic 공식 문서의 항목을 하나씩 대조해, 진단 번들로 판정 
 | [Ingest 한도](https://www.elastic.co/docs/reference/elasticsearch/configuration-reference/ingest-settings) | ING-003은 개수가 한도 이상일 때 신규 생성에 대한 영향만 알립니다. 설정을 확인할 수 없으면 문서 기본값 10,000개와의 비교는 참고입니다. | `GET _ingest/pipeline`과 클러스터 설정을 대조합니다. 개별 1mb, 전체 25mb는 기본값입니다. JSON 파일 크기는 요청 본문이나 직렬화 크기와 다릅니다. |
 | [벡터 인덱스](https://www.elastic.co/docs/reference/elasticsearch/mapping-reference/dense-vector) | vectordb_columnar의 기본 codec, synthetic _source와 자동 preload를 구분합니다. query cache는 기본 활성화입니다. | [IndexMode](https://github.com/elastic/elasticsearch/blob/v9.6.0/server/src/main/java/org/elasticsearch/index/IndexMode.java)와 [IndexModule](https://github.com/elastic/elasticsearch/blob/v9.6.0/server/src/main/java/org/elasticsearch/index/IndexModule.java#L137-L154)을 참고하세요. dense_vector의 fields 응답 형식은 이 번들에서 판정하지 않습니다. |
 | [라우팅 설정](https://www.elastic.co/docs/reference/elasticsearch/index-settings/index-modules)과 S3 | IDX-016과 SNP-008은 설정이 확인될 때만 참고로 표시합니다. 9.4.0 이상에서 생성된 인덱스는 number_of_routing_shards가 문서 라우팅에 영향을 주지 않습니다. | 생성 버전, 템플릿, Upgrade Assistant와 [S3 클라이언트](https://github.com/elastic/elasticsearch/blob/v9.6.0/modules/repository-s3/src/main/java/org/elasticsearch/repositories/s3/S3ClientSettings.java)를 확인합니다. 연결 정보만으로 CCS 체이닝은 판단하지 않습니다. |
-| 9.6.0의 클러스터 상태 암호화 | LOG-001은 서버 로그 검사 범위에 `cannot wrap PEK for disk` 문구가 있을 때만 주의로 표시합니다. 현재 장애나 키 유실을 단정하지 않습니다. | 공식 알려진 문제의 복구 절차와 노드별 설정을 확인하세요. 비밀번호는 수집하거나 공유하지 마세요. |
+| 9.5.0~9.5.8 및 9.6.0의 클러스터 상태 암호화 | LOG-001은 서버 로그 검사 범위에 `cannot wrap PEK for disk` 문구가 있을 때만 주의로 표시합니다. 현재 장애나 키 유실을 단정하지 않습니다. | 공식 알려진 문제의 복구 절차와 노드별 설정을 확인하세요. 비밀번호는 수집하거나 공유하지 마세요. |
 
 **고객 적용 전 검증 순서**
 

@@ -4,7 +4,7 @@ English · [한국어](README.ko.md)
 
 **Analyze Elasticsearch diagnostic bundles without the files ever leaving the site.**
 
-**Version 0.15.0** · Findings based on the Elasticsearch 9.6 official docs · Python 3.8+ · No external dependencies
+**Version 0.15.0** · Version-aware checks for Elasticsearch 8.0 through 8.19 and 9.0 through 9.6 · Python 3.8+ · No external dependencies
 
 esdoctor analyzes bundles created by Elastic [support-diagnostics](https://github.com/elastic/support-diagnostics) **inside an air-gapped network** and produces a report of current issues, potential issues and configuration risks.
 
@@ -186,10 +186,13 @@ Logs show when an event happened, so collect in `local` or `remote` mode when yo
 | Verified on real bundles | 9.4.4 (ECH, 3 nodes, single tier) and 9.5.3 (ECH, 14 nodes, hot/warm/cold/frozen), both in api mode |
 | Verified collection modes | **api** (the two bundles above) and **local** (self-managed ES 8.19.21 single node on Rocky Linux 9, collected with diagnostics 9.4.1). **Remote and multi-node local are not verified** |
 | Large bundle check | 9.5.3 bundle (2,494 indices, cluster\_state 190MB, mapping 178MB): analysis in 7 seconds, peak memory about 0.9GB |
-| Minimum supported version | 8.0 (earlier versions work only for the APIs that exist in that version) |
+| Minimum supported version | 8.0 (limited observations for earlier versions) |
 
-The baseline is fixed in `esdoctor/__init__.py` and printed at the top of every report.
-If the analyzed version is newer than the baseline, `VER-001` (Info) is shown.
+**9.6 is the documentation ceiling.** Check the version sources and node counts in the report. The analyzer reconciles `version.json`, the product version in the manifest and individual node versions. It ignores the collector version.
+
+- Findings link to the [matching minor archive for 8.x](https://www.elastic.co/guide/en/elasticsearch/reference/8.19/index.html) or [cumulative documentation for 9.x](https://www.elastic.co/docs/get-started/versioning-availability). No network access occurs during analysis.
+- Mixed, incomplete, unsupported, prerelease and Serverless evidence results in `VER-001`. Only selected observations and verifiable per-node queue differences remain. Action advice is withheld. Different or uncertain versions suppress new and resolved findings (`DIF-012`).
+- Existing indices use explicit settings and `index.version.created`. Unresolved default comparisons are counted separately. See [coverage and bundle acceptance checks](COVERAGE.md#versions).
 
 ### Findings that depend on the version
 
@@ -200,12 +203,16 @@ If the analyzed version is newer than the baseline, `VER-001` (Info) is shown.
 | 8.5 | DISK-\* | Disk watermarks use max\_headroom (low 200GB / high 150GB / flood 100GB) |
 | 8.8 | IDX-015 | `index.translog.flush_threshold_size` defaults to 10GB (512MB before) |
 | 8.14 | VEC-002 | dense\_vector defaults to int8\_hnsw when index\_options is not set |
+| 8.16 | SYS-001 | For mmap the recommended vm.max_map_count rises from 262144 to 1048576. The bootstrap minimum remains 262144. [Guide](https://www.elastic.co/docs/deploy-manage/deploy/cloud-on-k8s/virtual-memory) |
 | 8.16 | SET-001 | `cluster.routing.allocation.allow_rebalance` defaults to always (indices_all_active before, or with the balanced allocator) |
 | 9.1 | VEC-002 | float vectors with 384 or more dimensions default to bbq\_hnsw |
+| 9.0 | SET-004 | Default search queue grows from 1000 to 1000 times the calculated pool size. [Guide](https://www.elastic.co/docs/reference/elasticsearch/configuration-reference/thread-pool-settings) |
 | 9.0 | IDX-013 | logsdb applies automatically to new `logs-*-*` data streams. Data streams that existed before an upgrade from 8.x stay as they are |
 | 9.2 | VEC-003 | `index.mapping.exclude_source_vectors` applies by default |
+| 9.2 | SET-004 | Default write queue changes from 10000 to max(10000, 750 × allocated processors). [Guide](https://www.elastic.co/docs/reference/elasticsearch/configuration-reference/thread-pool-settings) |
+| 9.3 | MAP-006, SET-006 | The nested field limit depends on the index creation ID. Use 100 from 9050000, 50 before. Withhold the comparison when unresolved. [Guide](https://www.elastic.co/docs/reference/elasticsearch/index-settings/mapping-limit) |
 | 9.5 | SET-006, DISK-006, DISK-007, IDX-013, PERF-008, OPS-007 | Merge policy defaults change (segments_per_tier 8, floor_segment 16mb, max_merge_at_once 16); columnar and logsdb_columnar default to best_compression and synthetic _source; vectordb_document sets index.store.preload itself; monitoring plugin collection announced for removal in 10.0 |
-| 9.6 | ILM-003, ILM-010, ING-003, IDX-016, SNP-008, LOG-001, COST-004, OVS-002 | Lookup exclusions, minimum lifecycle, ingest limits, deprecated settings and the 9.6.0 PEK message. SET-006, DISK-006/007, IDX-013 and PERF-008 recognize vectordb_columnar. |
+| 9.6 | ILM-003, ILM-010, ING-003, IDX-016, SNP-008, LOG-001, COST-004, OVS-002 | Lookup exclusions, minimum lifecycle, ingest limits, deprecated settings and the PEK message on 9.5.0 through 9.5.8 and 9.6.0. SET-006, DISK-006/007, IDX-013 and PERF-008 recognize vectordb_columnar. |
 
 ---
 
@@ -465,15 +472,16 @@ Results for checks requiring a real bundle are historical reference results. No 
 
 | Check | Content | Current result |
 | --- | --- | --- |
-| `tests/lint_format.py` | Static check of `%` format strings, including format errors in branches that never run | 1053 strings, 0 problems |
+| `tests/lint_format.py` | Static check of `%` format strings, including format errors in branches that never run | 1075 strings, 0 problems |
 | `tests/verify_logic.py` | Assertions on calculation logic: watermarks, GC logs, cross-check against the settings knowledge base, multi-tier, mounted indices and write block cases. Runs in Korean and English | 110 passed |
-| `tests/drive_branches.py` | Forces every finding branch to run with 63 scenarios and checks the severity too | 63 passed, 0 finding branches not run |
+| `tests/drive_branches.py` | Check expected findings and severities across 64 scenarios using a synthetic multi-node bundle | 64 passed, 0 failed |
 | `tests/fuzz_rules.py` | Mutations: missing fields, null, numbers as strings (`--harsh` uses arbitrary types) | 0 failures |
 | `tools/gen_rules_doc.py --check` | Consistency of thresholds and docstrings | 0 problems |
 | `tests/test_local_mode.py` | Local and remote mode handling (false positives from logs/, gz, double counting, syscalls/ branches, collection failure messages) on synthetic data. No external bundle needed | 0 failures |
 | `tests/test_logsdb.py` | Every branch of the document limit, logsdb and force merge findings (SHD-008, 013, 014, 015, IDX-013, ILM-007, 008, 009) on synthetic data, in both languages. No external bundle needed | 0 failures |
 | `tests/test_write_path.py` | Every branch of the write path and operations findings (PERF-012, OS-007, SHD-016, IDX-014, 015, CLU-017, MAP-004, DIF-013) on synthetic data, in both languages. No external bundle needed | 0 failures |
 | `tests/test_doc_audit.py` | Fixes from the official documentation audit: JVM-002 oops flag, CLU-007, DISK-006, DISK-007, IDX-013, CLU-015, SHD-010, MAP-006, max_headroom conditions, development mode, and context-dependent settings defaults, on synthetic data, in both languages. No external bundle needed | 0 failures |
+| `tests/test_versions.py` | 27 minors, mixed nodes, index creation IDs, links and masking | 9 passed |
 | `tests/test_es96.py` | 9.6 evidence, version boundaries, missing inputs and bilingual reports on synthetic data | 14 passed |
 | `tests/test_es95.py` | Version-dependent defaults: merge policy defaults by version, allow_rebalance from 8.16, the columnar, logsdb_columnar and vectordb_document index modes (DISK-006, DISK-007, IDX-013, PERF-008, SET-006), and the monitoring plugin deprecation (OPS-007), on synthetic data, in both languages. No external bundle needed | 0 failures |
 | `tests/test_audit_0143.py` | Fixes from the 0.14.3 logic audit: transient over persistent settings, failure store indices, API error bodies as missing, the comparison base, restart-aware deltas (DIF-005/006/007), DIF-013 gating, DIF-008 on used bytes and tier membership, DIF-009 minimum volume, DIF-012 with skipped rules, the time-based merge policy, gz log tails, OVS-001 shrink factors, MAP-004 on rolled-over indices, container detection (OS-001) and the fixes from the review on a real Elastic Cloud bundle (JVM memory pressure, io_ticks wrap, time-based segments and more), on synthetic data. No external bundle needed | 0 failures |

@@ -4,7 +4,7 @@
 
 **진단 파일을 사이트 밖으로 내보내지 않고 Elasticsearch 진단 번들을 분석합니다.**
 
-**버전 0.15.0** · 판정 기준 Elasticsearch 9.6 공식 문서 · Python 3.8+ · 외부 의존성 없음
+**버전 0.15.0** · Elasticsearch 8.0~8.19 및 9.0~9.6 버전별 판정 · Python 3.8+ · 외부 의존성 없음
 
 Elastic [support-diagnostics](https://github.com/elastic/support-diagnostics) 가 만든 진단 번들을 **폐쇄망 안에서** 분석해 클러스터의 현재 이슈·잠재 이슈·설정 위험을 리포트로 만듭니다.
 
@@ -186,10 +186,13 @@ bash tools/build_binary.sh     # dist/esdoctor (PyInstaller, 빌드 전용 가�
 | 실번들 검증 | 9.4.4(ECH, 3노드 단일 tier) · 9.5.3(ECH, 14노드 hot/warm/cold/frozen) — api 모드 |
 | 검증된 수집 모드 | **api**(위 두 번들) · **local**(diagnostics 9.4.1 로 수집한 self-managed ES 8.19.21 단일 노드, Rocky Linux 9). **remote 와 다중 노드 local 은 미검증** |
 | 대형 번들 검증 | 9.5.3 번들(인덱스 2,494개, cluster\_state 190MB, mapping 178MB): 분석 7초, 최대 메모리 약 0.9GB |
-| 지원 최소 버전 | 8.0(미만은 해당 버전에 있는 API 범위에서만 동작) |
+| 지원 최소 버전 | 8.0 (이전 버전은 일부 관측만 표시) |
 
-기준은 `esdoctor/__init__.py` 에 고정되어 있고 모든 리포트 상단에 표기됩니다.
-기준보다 새로운 버전을 분석하면 `VER-001`(참고)이 표시됩니다.
+**9.6은 문서 검토 상한입니다.** 보고서의 분석 범위에서 실제 버전 출처와 수집 노드 수를 먼저 확인하세요. `version.json`, 매니페스트의 제품 버전, 개별 노드 버전을 대조합니다. 진단 도구 버전은 사용하지 않습니다.
+
+- 8.x는 해당 마이너의 [보관 문서](https://www.elastic.co/guide/en/elasticsearch/reference/8.19/index.html), 9.x는 [버전 표시가 있는 통합 문서](https://www.elastic.co/docs/get-started/versioning-availability)를 판정별로 연결합니다. 분석 중 외부로 접속하지 않습니다.
+- 버전 혼재, 근거 누락, 미지원 버전, 사전 릴리스, Serverless는 `VER-001`로 범위를 제한합니다. 이 경우 일부 관측과 확인 가능한 노드 큐 차이만 남기고 조치 문구를 보류합니다. 버전이 다른 스냅샷의 신규·해소 판정(`DIF-012`)도 보류합니다.
+- 기존 인덱스는 `index.version.created`와 명시된 설정을 확인합니다. 근거가 부족한 기본값 비교는 제외하고 개수를 표시합니다. [판정 범위와 고객 번들 확인 절차](COVERAGE.ko.md#versions)를 참고하세요.
 
 ### 버전에 따라 판정이 갈리는 지점
 
@@ -200,12 +203,16 @@ bash tools/build_binary.sh     # dist/esdoctor (PyInstaller, 빌드 전용 가�
 | 8.5 | DISK-\* | 디스크 워터마크에 max\_headroom(low 200GB / high 150GB / flood 100GB) 반영 |
 | 8.8 | IDX-015 | `index.translog.flush_threshold_size` 기본값 10GB(이전 512MB) |
 | 8.14 | VEC-002 | dense\_vector index\_options 미지정 시 int8\_hnsw 기본 |
+| 8.16 | SYS-001 | mmap 권장 vm.max_map_count가 262144에서 1048576으로 바뀝니다. 부트스트랩 최솟값은 262144입니다. [공식 문서](https://www.elastic.co/docs/deploy-manage/deploy/cloud-on-k8s/virtual-memory) |
 | 8.16 | SET-001 | `cluster.routing.allocation.allow_rebalance` 기본값이 always(이전 또는 balanced allocator 는 indices_all_active) |
 | 9.1 | VEC-002 | 384차원 이상 float 벡터는 bbq\_hnsw 기본 |
+| 9.0 | SET-004 | search 큐 기본값은 1000에서 계산한 풀 크기의 1000배로 변경됩니다. [공식 문서](https://www.elastic.co/docs/reference/elasticsearch/configuration-reference/thread-pool-settings) |
 | 9.0 | IDX-013 | 새 `logs-*-*` data stream 에 logsdb 자동 적용. 8.x 에서 업그레이드하기 전부터 있던 data stream 은 그대로 |
 | 9.2 | VEC-003 | `index.mapping.exclude_source_vectors` 기본 적용 |
+| 9.2 | SET-004 | write 큐 기본값은 10000에서 max(10000, 750 × 할당 CPU 수)로 변경됩니다. [공식 문서](https://www.elastic.co/docs/reference/elasticsearch/configuration-reference/thread-pool-settings) |
+| 9.3 | MAP-006, SET-006 | nested 필드 한도는 인덱스 생성 ID 기준입니다. 9050000 이상 100, 이전 50이며 확정할 수 없으면 비교를 보류합니다. [공식 문서](https://www.elastic.co/docs/reference/elasticsearch/index-settings/mapping-limit) |
 | 9.5 | SET-006, DISK-006, DISK-007, IDX-013, PERF-008, OPS-007 | merge policy 기본값 변경(segments_per_tier 8, floor_segment 16mb, max_merge_at_once 16), columnar·logsdb_columnar 는 best_compression·synthetic _source 기본, vectordb_document 는 index.store.preload 자동 설정, 모니터링 플러그인 수집 10.0 제거 예고 |
-| 9.6 | ILM-003, ILM-010, ING-003, IDX-016, SNP-008, LOG-001, COST-004, OVS-002 | lookup 제외, 최소 수명 주기, ingest 한도, 지원 중단 예정 설정, 9.6.0 PEK 로그. SET-006, DISK-006/007, IDX-013, PERF-008은 vectordb_columnar를 구분합니다. |
+| 9.6 | ILM-003, ILM-010, ING-003, IDX-016, SNP-008, LOG-001, COST-004, OVS-002 | lookup 제외, 최소 수명 주기, ingest 한도, 지원 중단 예정 설정, 9.5.0~9.5.8 및 9.6.0 PEK 로그. SET-006, DISK-006/007, IDX-013, PERF-008은 vectordb_columnar를 구분합니다. |
 
 ---
 
@@ -464,15 +471,16 @@ bash tests/run_all.sh diagnostic.zip
 
 | 검사 | 내용 | 현재 결과 |
 | --- | --- | --- |
-| `tests/lint_format.py` | `%` 포맷 문자열 정적 검사 — 실행되지 않는 분기의 포맷 오류까지 | 1053개, 문제 0 |
+| `tests/lint_format.py` | `%` 포맷 문자열 정적 검사 — 실행되지 않는 분기의 포맷 오류까지 | 1075개, 문제 0 |
 | `tests/verify_logic.py` | 계산 로직 단정문 — 워터마크, GC 로그, 설정 지식 베이스 교차 검증, 다중 tier·마운트 인덱스·쓰기 차단 재현. 한국어·영어 두 언어로 실행 | 110개 통과 |
-| `tests/drive_branches.py` | 시나리오 63개로 모든 판정 분기를 강제 실행하고 심각도까지 확인 | 63개 통과, 미실행 판정 분기 0 |
+| `tests/drive_branches.py` | 합성 다중 노드 번들로 시나리오 64개의 예상 판정과 심각도 확인 | 64개 통과, 실패 0 |
 | `tests/fuzz_rules.py` | 필드 누락·null·문자열 숫자 변형(`--harsh` 는 임의 타입) | 실패 0 |
 | `tools/gen_rules_doc.py --check` | 임계값·docstring 정합성 | 문제 0 |
 | `tests/test_local_mode.py` | local/remote 모드 전용 처리(logs/ 오탐·gz·이중 집계, syscalls/ 분기, 수집 실패 안내)를 합성 데이터로 검증. 외부 번들 불필요 | 실패 0 |
 | `tests/test_logsdb.py` | 문서 수 한도·logsdb·force merge 판정(SHD-008·013·014·015, IDX-013, ILM-007·008·009)의 모든 분기를 합성 데이터로 두 언어 모두 검증. 외부 번들 불필요 | 실패 0 |
 | `tests/test_write_path.py` | 쓰기 경로·운영 판정(PERF-012, OS-007, SHD-016, IDX-014·015, CLU-017, MAP-004, DIF-013)의 분기를 합성 데이터로 두 언어 모두 검증. 외부 번들 불필요 | 실패 0 |
 | `tests/test_doc_audit.py` | 공식 문서 재대조로 고친 부분(JVM-002 oops 플래그, CLU-007, DISK-006, DISK-007, IDX-013, CLU-015, SHD-010, MAP-006, max_headroom 조건, 개발 모드, 상황에 따라 달라지는 설정 기본값)을 합성 데이터로 두 언어 모두 검증. 외부 번들 불필요 | 실패 0 |
+| `tests/test_versions.py` | 27개 마이너 버전, 노드 혼재, 생성 ID, 공식 문서 및 마스킹 | 9개 통과 |
 | `tests/test_es96.py` | 9.6 전용 판정, 버전 경계, 데이터 누락, 한·영 리포트(합성 데이터) | 14개 통과 |
 | `tests/test_es95.py` | 버전별 기본값: merge policy 기본값, 8.16 부터의 allow_rebalance, columnar·logsdb_columnar·vectordb_document index mode(DISK-006, DISK-007, IDX-013, PERF-008, SET-006), 모니터링 플러그인 deprecation(OPS-007)을 합성 데이터로 두 언어 모두 검증. 외부 번들 불필요 | 실패 0 |
 | `tests/test_audit_0143.py` | 0.14.3 로직 점검 수정 사항: transient 우선 설정, failure store 인덱스, API 오류 응답을 없는 파일로 처리, 비교 기준 번들 선택, 재시작을 반영한 증가분(DIF-005/006/007), DIF-013 우선 판정, 사용 바이트와 tier 구성 기준 DIF-008, DIF-009 최소 처리량, skipped 규칙의 DIF-012, time-based merge policy, gz 로그 tail, OVS-001 shrink 약수, 롤오버된 인덱스의 MAP-004, 컨테이너 판별(OS-001), 실제 Elastic Cloud 번들 점검 수정 사항(JVM memory pressure, io_ticks 보정, time-based 세그먼트 등)을 합성 데이터로 검증. 외부 번들 불필요 | 실패 0 |

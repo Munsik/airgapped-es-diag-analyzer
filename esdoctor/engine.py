@@ -9,6 +9,8 @@ from . import diff as diff_mod
 from . import ES_BASELINE, DOCS_CHECKED, SUPPORTED_MIN, __version__
 from .basis import basis_of, label as basis_label
 from .context import Context
+from .references import references
+from .versions import OBSERVATIONS
 from .i18n import T
 from .loader import Bundle
 from .model import Severity, category_label
@@ -25,7 +27,10 @@ class Result(object):
         self.hidden_ok = hidden_ok or []
         self.errors = errors
         self.diff_summary = diff_summary
-        for f in self.findings:
+        for f in list(self.findings) + self.hidden_ok:
+            f.refs = references([f.id], ctx.versions.minors, f.refs)
+            if not ctx.versions.matched and f.id != "VER-001":
+                f.impact = f.recommend = ""
             f.basis_id = basis_of(f.id)
             f.basis = basis_label(f.basis_id)
         self.counts = {s: 0 for s in (Severity.CRITICAL, Severity.WARNING,
@@ -43,16 +48,36 @@ class Result(object):
         failed = getattr(ctx, "failed_rules", 0)
         return {"selected": completed + skipped + failed, "completed": completed,
                 "skipped": skipped, "failed": failed, "only_modules": sorted(getattr(ctx, "only_modules", None) or []),
+                "versions": ctx.versions.as_dict(), "excluded": ctx.excluded_rules,
+                "uncertain_defaults": len(ctx.uncertain_defaults),
+                "comparison_withheld": getattr(ctx, "comparison_withheld", False),
                 "es96_checks_withheld": ctx.es96_withheld, "es96_checks_enabled": ctx.es96}
 
     def scope_lines(self):
         s = self.scope
         lines = [T("scope.summary") % (s["completed"], s["selected"], s["skipped"], s["failed"]), T("scope.note")]
+        versions = self.ctx.versions
+        lines.append(T("scope.evidence") % (versions.source, ", ".join(versions.observed) or "-",
+                                            versions.count - versions.missing, versions.count))
+        if not versions.matched:
+            lines.append(T("scope.sources") % (versions.endpoint or "-", versions.product or "-",
+                                               ", ".join(versions.nodes) or "-"))
+            if versions.status == "serverless":
+                lines.append(T("scope.serverless"))
+        if versions.matched:
+            lines.append(T("scope.refs8") if self.ctx.version_tuple[0] == 8 else T("scope.refs9"))
+        else:
+            lines.append(T("scope.restricted") % len(s["excluded"]))
+        lines.append(T("scope.links"))
+        if s["uncertain_defaults"]:
+            lines.append(T("scope.defaults") % s["uncertain_defaults"])
+        if s["comparison_withheld"]:
+            lines.append(T("scope.comparison"))
         if s["only_modules"]:
             lines.append(T("scope.limited") + " " + ", ".join(s["only_modules"]))
         if s["es96_checks_withheld"]:
             lines.append(T("scope.mixed"))
-        elif self.ctx.version_tuple[:2] == (9, 6):
+        elif self.ctx.es96:
             lines.append(T("scope.versions"))
         return lines
 
@@ -63,7 +88,8 @@ class Result(object):
             return "action"
         if self.counts[Severity.WARNING]:
             return "review" if self.counts[Severity.WARNING] >= 5 else "fair"
-        if self.errors or self.scope["skipped"] or self.scope["only_modules"] or self.scope["es96_checks_withheld"]:
+        if (self.errors or self.scope["skipped"] or self.scope["only_modules"]
+                or not self.ctx.versions.matched or self.scope["uncertain_defaults"]):
             return "partial"
         return "good"
 
@@ -104,6 +130,8 @@ class Result(object):
                 status = "action"
             elif c[Severity.WARNING]:
                 status = "review"
+            elif not self.ctx.versions.matched:
+                status = "partial"
             elif fs:
                 status = "good"
             else:
@@ -203,9 +231,9 @@ class Result(object):
                 # values the node matrix colours by, the same way the rules rate them
                 "mem_pressure_num": round(n.memory_pressure_pct, 1) if n.memory_pressure_pct is not None else None,
                 "load_rated": ctx.load_high(n) or not (n.load15 and n.processors),
-                "disk_low": None if ctx.is_frozen_only(n) or not n.disk_path_total
+                "disk_low": None if not ctx.versions.matched or ctx.is_frozen_only(n) or not n.disk_path_total
                             else ctx.watermark_used_pct("low", n.disk_path_total),
-                "disk_flood": None if ctx.is_frozen_only(n) or not n.disk_path_total
+                "disk_flood": None if not ctx.versions.matched or ctx.is_frozen_only(n) or not n.disk_path_total
                               else ctx.watermark_used_pct("flood_stage", n.disk_path_total),
                 "tier": ctx.tier_of(n) if n.is_data else None,
                 "is_data": n.is_data,
@@ -285,7 +313,10 @@ def _run_rules(ctx, only=None, skip_ok=False):
     for module_name, fn in all_rules():
         if only and module_name not in only:
             continue
-        if fn in ES96_RULES and not ctx.es96:
+        per_node = ctx.versions.status == "mixed" and fn.__name__ == "r_node_setting_changes"
+        if ((not ctx.versions.matched and fn.__name__ not in OBSERVATIONS and not per_node)
+                or (fn in ES96_RULES and not ctx.es96)
+                or (fn.__name__ == "r_internal_health" and ctx.version_tuple < (8, 3, 0))):
             ctx.excluded_rules.append("%s.%s" % (module_name, fn.__name__))
             continue
         miss = missing_inputs(ctx.b, fn)
@@ -300,7 +331,7 @@ def _run_rules(ctx, only=None, skip_ok=False):
             continue
         ctx.completed_rules += 1
         for f in res:
-            if skip_ok and f.severity == Severity.OK:
+            if (skip_ok or not ctx.versions.matched) and f.severity == Severity.OK:
                 continue
             f.rule = "%s.%s" % (module_name, fn.__name__)
             findings.append(f)
@@ -314,24 +345,27 @@ def _version_findings(ctx):
     """Warns when the analyzed version differs from the tool baseline."""
     from .model import Finding
     v = ctx.version_tuple
-    if not v or v == (0, 0, 0):
-        return [Finding("VER-001", "cluster", Severity.INFO, T("engine._version_findings.01"),
-                        observed=T("engine._version_findings.02"),
-                        impact=T("engine._version_findings.03"),
-                        recommend=T("engine._version_findings.04"), source="version.json")]
+    if ctx.versions.matched:
+        return []
+    if ctx.versions.status != "outside" or SUPPORTED_MIN <= v[:2] <= ES_BASELINE:
+        return [Finding("VER-001", "cluster", Severity.INFO, T("scope.unverified"),
+                        observed=T("scope.evidence") % (ctx.versions.source, ", ".join(ctx.versions.observed) or "-",
+                                                       ctx.versions.count - ctx.versions.missing, ctx.versions.count),
+                        impact=T("scope.restricted") % len(ctx.excluded_rules),
+                        recommend=T("scope.confirm"), source="version.json / manifest / nodes.json")]
     base = "%d.%d" % ES_BASELINE
     if v[:2] > ES_BASELINE:
         return [Finding("VER-001", "cluster", Severity.INFO,
                         T("engine._version_findings.05"),
                         observed=T("engine._version_findings.06") % (ctx.version, base, DOCS_CHECKED),
                         impact=T("engine._version_findings.07"),
-                        recommend=T("engine._version_findings.08"), source="version.json")]
+                        recommend=T("engine._version_findings.08"), source=ctx.versions.source)]
     if v[:2] < SUPPORTED_MIN:
         return [Finding("VER-001", "cluster", Severity.INFO,
                         T("engine._version_findings.09"),
                         observed=T("engine._version_findings.10") % ((ctx.version,) + SUPPORTED_MIN),
                         impact=T("engine._version_findings.11"),
-                        recommend=T("engine._version_findings.12"), source="version.json")]
+                        recommend=T("engine._version_findings.12"), source=ctx.versions.source)]
     return []
 
 
@@ -383,6 +417,8 @@ def analyze(path, thresholds=None, only=None, skip_ok=False, baseline=None, bund
         base_ctx = earlier[-1]
         base_findings, base_errors = _run_rules(base_ctx, only, True)
         # a rule that did not run (input missing, or it failed) on either bundle cannot tell new from resolved
+        ctx.comparison_withheld = (not ctx.versions.matched or not base_ctx.versions.matched
+                                   or ctx.version_tuple != base_ctx.version_tuple)
         not_run = ctx.excluded_rules + [s["rule"] for s in (getattr(ctx, "skipped_rules", None) or [])] + [e["rule"] for e in errors]
         base_not_run = base_ctx.excluded_rules + [s["rule"] for s in (getattr(base_ctx, "skipped_rules", None) or [])] + [e["rule"] for e in base_errors]
         try:

@@ -4,6 +4,7 @@ import collections
 import datetime
 import re
 
+from .versions import Versions
 from .util import dicts, dig, items, parse_bytes, parse_cat_table, num
 
 
@@ -225,11 +226,6 @@ class NodeView(object):
         return default if v is None else v
 
 
-def _supports_es96(version):
-    match = re.fullmatch(r"9\.(\d{1,3})\.\d+", str(version))
-    return bool(match and int(match.group(1)) >= 6)
-
-
 class Context(object):
     def __init__(self, bundle, thresholds):
         self.b = bundle
@@ -360,11 +356,13 @@ class Context(object):
             self.diag_type = m.group(1)
         self.has_logs = bool(b.log_files())
         self.deployment = self._detect_deployment()
-        # Do not assume a cluster-wide upgrade during a rolling restart.
-        versions = [self.version] + [n.version for n in self.nodes if n.version]
-        self.es96 = all(_supports_es96(v) for v in versions)
-        self.es96_withheld = not self.es96 and any(_supports_es96(v) for v in versions)
-        self.exact_960 = all(v == "9.6.0" for v in versions)
+        summary = _d(_d(b.json("nodes.json")).get("_nodes"))
+        partial = bool(num(summary, "failed") or num(summary, "total") > len(info)
+                       or num(self.health, "number_of_nodes") > max(1, len(self.nodes)))
+        self.versions = Versions(self.version_doc, self.manifest, self.nodes, partial)
+        self.es96 = self.versions.matched and self.version_tuple[:2] == (9, 6)
+        self.es96_withheld = not self.es96 and self.versions.has96
+        self.uncertain_defaults = set()
 
     def _detect_deployment(self):
         """Tells ECH/ECE/ECK/self-managed apart. Settings managed by the orchestrator cannot be changed by the customer."""
@@ -431,18 +429,11 @@ class Context(object):
 
     @property
     def version(self):
-        v = dig(self.version_doc, "version", "number")
-        if not v:
-            v = dig(self.manifest, "Product Version", "version")
-        return v or "-"
+        return self.versions.display
 
     @property
     def version_tuple(self):
-        try:
-            parts = re.split(r"[.\-]", str(self.version))
-            return tuple(int(p) for p in parts[:3])
-        except (ValueError, TypeError):
-            return (0, 0, 0)
+        return self.versions.number
 
     def setting(self, key, default=None):
         """Looks up a cluster setting in the order transient -> persistent -> defaults (transient overrides persistent in ES)."""

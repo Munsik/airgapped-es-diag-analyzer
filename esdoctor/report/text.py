@@ -101,6 +101,7 @@ def console(result, show_ok=True, width=100):
             lines.extend("      " + ln for ln in _ascii_table(fd.evidence))
         if fd.source:
             lines.append(T("report.text.console.22") % fd.source)
+        lines.extend("    %s  %s" % ref for ref in fd.refs)
     lines.append("")
     sk = getattr(result.ctx, "skipped_rules", [])
     if sk:

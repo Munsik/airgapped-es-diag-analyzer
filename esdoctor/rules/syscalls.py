@@ -72,6 +72,7 @@ def r_os_config(ctx):
     dev = bool(ctx.nodes) and all(ctx.dev_mode(n) for n in ctx.nodes)
     boot_sev = Severity.WARNING if dev else Severity.CRITICAL
     dev_note = T("rules.syscalls.r_os_config.dev") if dev else ""
+    recommended = _REC_MAP_COUNT if ctx.version_tuple >= (8, 16, 0) else _MIN_MAP_COUNT
     mmc = _int(sc.get("vm.max_map_count"))
     # The max map count bootstrap check runs only when node.store.allow_mmap is true (the default).
     no_mmap = bool(ctx.nodes) and all(str(n.setting("node.store.allow_mmap", "true")).lower() == "false" for n in ctx.nodes)
@@ -85,19 +86,19 @@ def r_os_config(ctx):
                 "SYS-001", CAT, boot_sev, T("rules.syscalls.r_os_config.01"),
                 observed=T("rules.syscalls.r_os_config.02") % (mmc, _MIN_MAP_COUNT, tr(_SCOPE)) + dev_note,
                 impact=T("rules.syscalls.r_os_config.03"),
-                recommend=T("rules.syscalls.r_os_config.04"),
+                recommend=T("rules.syscalls.r_os_config.04") % recommended,
                 refs=[REF_MAP, REF_BOOT], source="syscalls/sysctl.txt"))
-        elif mmc < _REC_MAP_COUNT:
+        elif mmc < recommended:
             out.append(Finding(
                 "SYS-001", CAT, Severity.INFO, T("rules.syscalls.r_os_config.05"),
                 observed=T("rules.syscalls.r_os_config.06")
-                         % (mmc, _MIN_MAP_COUNT, _REC_MAP_COUNT, tr(_SCOPE)),
+                         % (mmc, _MIN_MAP_COUNT, recommended, tr(_SCOPE)),
                 impact=T("rules.syscalls.r_os_config.07"),
                 recommend=T("rules.syscalls.r_os_config.08"),
                 refs=[REF_MAP], source="syscalls/sysctl.txt"))
         else:
             out.append(Finding("SYS-001", CAT, Severity.OK, T("rules.syscalls.r_os_config.09"),
-                               observed=T("rules.syscalls.r_os_config.10") % (mmc, _REC_MAP_COUNT),
+                               observed=T("rules.syscalls.r_os_config.10") % (mmc, recommended),
                                refs=[REF_MAP], source="syscalls/sysctl.txt"))
 
     sw = _int(sc.get("vm.swappiness"))

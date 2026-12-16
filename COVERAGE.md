@@ -17,6 +17,16 @@ Status labels
 
 ---
 
+<a id="versions"></a>
+
+## Acceptance checks for each customer bundle
+
+1. Compare the [root API](https://www.elastic.co/docs/api/elasticsearch/v9/operation/operation-info), product manifest, [node information](https://www.elastic.co/docs/api/elasticsearch/v9/operation/operation-nodes-info) and expected node count. Patch differences also matter. Recollect after a [rolling upgrade](https://www.elastic.co/docs/deploy-manage/upgrade/deployment-or-cluster/elasticsearch). Identified Serverless builds do not use Stack defaults.
+2. Check `scope.versions`, `scope.excluded`, `skipped_rules` and rule errors separately. `scope.uncertain_defaults` counts unresolved target and setting pairs. Critical and Warning observations remain visible in limited assessments. Review interval counters separately when changes in findings are withheld across versions.
+3. Apply the [8.x archive and 9.x cumulative guide policy](https://www.elastic.co/docs/get-started/versioning-availability). 7.17 has archive links for limited observations only. Paths for 7.17 and 8.0 through 8.19 were checked against the [Elastic archive tree](https://github.com/elastic/built-docs/tree/1dc2ecdce06ce70357f1f1d5ca9a9dc3837d38e2/html/en/elasticsearch/reference). Path validation does not establish behavior on every historical patch. Analysis is offline. Opening a link requires network access.
+4. Check [queues](https://www.elastic.co/docs/reference/elasticsearch/configuration-reference/thread-pool-settings) against each node's release and allocated processors. Check [mmap](https://www.elastic.co/docs/deploy-manage/deploy/cloud-on-k8s/virtual-memory) on the collection host. [Mapping limits](https://www.elastic.co/docs/reference/elasticsearch/index-settings/mapping-limit) and [vectors](https://www.elastic.co/docs/reference/elasticsearch/mapping-reference/dense-vector) use explicit settings and internal index creation IDs. These IDs differ from product release numbers. See [MapperService](https://github.com/elastic/elasticsearch/blob/v9.6.0/server/src/main/java/org/elasticsearch/index/mapper/MapperService.java#L109-L117), [DenseVectorFieldMapper](https://github.com/elastic/elasticsearch/blob/v9.6.0/server/src/main/java/org/elasticsearch/index/mapper/vectors/DenseVectorFieldMapper.java#L375-L383) and [IndexVersions](https://github.com/elastic/elasticsearch/blob/v9.6.0/server/src/main/java/org/elasticsearch/index/IndexVersions.java).
+5. Correlate [known issues](https://www.elastic.co/docs/release-notes/elasticsearch/known-issues) with evidence. The PEK message uses fix boundaries of 9.5.9 and 9.6.1. Mappings alone cannot establish the actual HNSW construction parameters or whether queries returned incorrect results. Keep raw files and masking maps private. Review the summary before sharing.
+
 <a id="es96"></a>
 
 ## Elasticsearch 9.6.0 review and validation scope
@@ -30,7 +40,7 @@ The review covers changes to the 9.5 baseline in the [breaking changes](https://
 | [Ingest limits](https://www.elastic.co/docs/reference/elasticsearch/configuration-reference/ingest-settings) | ING-003 concerns creation only. A count at or above the default of 10,000 with no measured limit gives Info. | Compare `GET _ingest/pipeline` with cluster settings. Defaults are 1mb per pipeline and 25mb total. JSON file size cannot establish request or serialized sizes. |
 | [Vector mode](https://www.elastic.co/docs/reference/elasticsearch/mapping-reference/dense-vector) | Recognize vectordb_columnar codec, synthetic _source and automatic preload. Query cache stays enabled by default. | See [IndexMode](https://github.com/elastic/elasticsearch/blob/v9.6.0/server/src/main/java/org/elasticsearch/index/IndexMode.java) and [IndexModule](https://github.com/elastic/elasticsearch/blob/v9.6.0/server/src/main/java/org/elasticsearch/index/IndexModule.java#L137-L154). Client handling of dense_vector fields formats is outside this bundle. |
 | [Routing](https://www.elastic.co/docs/reference/elasticsearch/index-settings/index-modules) and S3 | IDX-016 and SNP-008 report recorded settings only. number_of_routing_shards does not affect document routing on indices created in 9.4.0 or later. | Review creation versions, templates, Upgrade Assistant and [S3 client settings](https://github.com/elastic/elasticsearch/blob/v9.6.0/modules/repository-s3/src/main/java/org/elasticsearch/repositories/s3/S3ClientSettings.java). Remote connections cannot establish CCS chaining. |
-| Cluster state encryption on 9.6.0 | LOG-001 requires `cannot wrap PEK for disk` in the scanned log window. It cannot establish an ongoing outage or key loss. | Follow the recovery guide in known issues. Check each node locally without collecting or sharing passwords. |
+| Cluster state encryption on 9.5.0 through 9.5.8 and 9.6.0 | LOG-001 requires `cannot wrap PEK for disk` in the scanned log window. It cannot establish an ongoing outage or key loss. | Follow the recovery guide in known issues. Check each node locally without collecting or sharing passwords. |
 
 **Validation before customer use**
 

@@ -27,6 +27,7 @@ import re
 
 from .i18n import T, N_, tr
 from .util import parse_bytes, parse_time_ms
+from .versions import release
 
 DOCS = {
     "ingest": ("Ingest settings", "https://www.elastic.co/docs/reference/elasticsearch/configuration-reference/ingest-settings"),
@@ -34,7 +35,7 @@ DOCS = {
     "stack": (N_("settings_kb._.01"),
               "https://www.elastic.co/docs/deploy-manage/stack-settings#static-dynamic"),
     "put": ("Cluster update settings API",
-            "https://www.elastic.co/docs/api/doc/elasticsearch/operation/operation-cluster-put-settings"),
+            "https://www.elastic.co/docs/api/elasticsearch/v9/operation/operation-cluster-put-settings"),
     "alloc": ("Cluster-level shard allocation and routing",
               "https://www.elastic.co/docs/reference/elasticsearch/configuration-reference/cluster-level-shard-allocation-routing-settings"),
     "breaker": ("Circuit breaker settings",
@@ -596,16 +597,19 @@ def default_for(key, ctx=None, node=None, index=None):
     All taken from the Elasticsearch source of the matching versions.
     """
     try:
-        if key == "thread_pool.write.queue_size" and ctx is not None and node is not None:
-            if ctx.version_tuple >= (9, 2, 0):
-                alloc = int(node.info.get("os", {}).get("allocated_processors") or node.processors or 0)
-                return str(max(10000, alloc * 750))
-            return "10000"
-        if key == "thread_pool.search.queue_size" and ctx is not None and node is not None:
-            if ctx.version_tuple >= (9, 0, 0):
-                alloc = int(node.info.get("os", {}).get("allocated_processors") or node.processors or 0)
-                return str((alloc * 3 // 2 + 1) * 1000) if alloc else None
-            return "1000"
+        if key in ("thread_pool.write.queue_size", "thread_pool.search.queue_size") and node is not None:
+            version = release(node.version) if hasattr(node, "version") else ctx.version_tuple
+            if not version[0]:
+                return None
+            write = key == "thread_pool.write.queue_size"
+            if write and version < (9, 2, 0):
+                return "10000"
+            if not write and version < (9, 0, 0):
+                return "1000"
+            alloc = int(node.info.get("os", {}).get("allocated_processors") or 0)
+            if alloc <= 0:
+                return None
+            return str(max(10000, alloc * 750) if write else (alloc * 3 // 2 + 1) * 1000)
         if key in ("action.destructive_requires_name", "transport.compress") and ctx is not None \
                 and ctx.version_tuple and ctx.version_tuple < (8, 0, 0):
             return "false"
@@ -614,8 +618,10 @@ def default_for(key, ctx=None, node=None, index=None):
             return str(ctx.setting("cluster.routing.allocation.node_concurrent_recoveries", "2"))
         if key == "index.mapping.nested_fields.limit" and ctx is not None and index is not None:
             created = ctx.index_setting(index, "index.version.created")
-            if created is not None:
+            if created is not None and 1000000 <= int(str(created)) < 10000000:
                 return "100" if int(str(created)) >= 9050000 else "50"
+            if created is None and (8, 0, 0) <= ctx.version_tuple < (9, 3, 0):
+                return "50"
             return None
         if key == "indices.breaker.total.limit" and ctx is not None:
             if str(ctx.setting("indices.breaker.total.use_real_memory", "true")).lower() == "false":
@@ -634,6 +640,8 @@ def default_for(key, ctx=None, node=None, index=None):
             if mode not in ("logsdb", "logsdb_columnar"):
                 return "false"
             v = int(str(ctx.index_setting(index, "index.version.created")))
+            if not 1000000 <= v < 10000000:
+                return None
             return "true" if (8519000 <= v < 9000000 or v >= 9001000) else "false"
         if key == "index.queries.cache.enabled" and ctx is not None and index is not None:
             mode = str(ctx.index_mode(index) or "standard").lower()

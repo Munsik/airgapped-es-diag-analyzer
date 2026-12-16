@@ -53,7 +53,7 @@ P = {
         base="| Elasticsearch version used as the baseline | **%d.%d** |",
         checked="| Date checked against the official docs | %s |",
         opts="### Options", exit="\nExit codes:",
-        lint="| %s strings, 0 problems |", vl="| %s passed |", db="with %s scenarios", db2="| %s passed, 0 finding branches not run |"),
+        lint="| %s strings, 0 problems |", vl="| %s passed |", db="across %s scenarios", db2="| %s passed, 0 failed |"),
     "ko": dict(
         files=("README.ko.md", "RULES.ko.md", "COVERAGE.ko.md", "CHANGELOG.ko.md"),
         rules="**%d개 판정 룰** \u2014 단일 번들 %d개 + 두 번들 비교 %d개",
@@ -66,7 +66,7 @@ P = {
         base="| 판정 기준 Elasticsearch 버전 | **%d.%d** |",
         checked="| 공식 문서 대조 시점 | %s |",
         opts="### 옵션", exit="\n종료 코드:",
-        lint="| %s개, 문제 0 |", vl="| %s개 통과 |", db="시나리오 %s개로", db2="| %s개 통과, 미실행 판정 분기 0 |"),
+        lint="| %s개, 문제 0 |", vl="| %s개 통과 |", db="시나리오 %s개의", db2="| %s개 통과, 실패 0 |"),
 }
 
 

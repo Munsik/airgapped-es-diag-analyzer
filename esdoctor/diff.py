@@ -691,7 +691,7 @@ def compare(base, cur, thresholds, base_findings=None, cur_findings=None, errors
         except Exception:
             if errors is not None:
                 errors.append({"rule": "diff." + fn.__name__, "error": traceback.format_exc(limit=3)})
-    if base_findings is not None and cur_findings is not None:
+    if base_findings is not None and cur_findings is not None and not getattr(cur, "comparison_withheld", False):
         findings.extend(_finding_delta(base_findings, cur_findings, skipped, base_skipped))
     return summary_with_nodes(base, cur, hours, thresholds), findings
 

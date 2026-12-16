@@ -139,9 +139,15 @@ class Checks(unittest.TestCase):
             fixture(self.root, version)
             r, fs = self.result()
             self.assertEqual("VER-001" in fs, version in ("9.7.0", "unknown"))
-            self.assertEqual(fs["LOG-001"].severity, Severity.OK)
-            if version in ("9.5.3", "unknown"):
+            if version in ("9.7.0", "unknown"):
+                self.assertNotIn("LOG-001", fs)
+                self.assertNotIn("ILM-003", fs)
+                self.assertFalse(r.scope["es96_checks_enabled"])
+            else:
+                self.assertEqual(fs["LOG-001"].severity, Severity.WARNING if version == "9.5.3" else Severity.OK)
+            if version != "9.6.1":
                 self.assertFalse(set(fs).intersection({"SNP-008", "IDX-016", "ILM-010", "ING-003"}))
+            if version == "9.5.3":
                 self.assertIn("ILM-003", fs)
         fixture(self.root)
         ns = self.read("nodes.json")
@@ -152,7 +158,7 @@ class Checks(unittest.TestCase):
         self.assertNotIn("ING-003", fs)
         next(iter(ns["nodes"].values()))["version"] = "9.6.1"
         w(self.root, "nodes.json", ns)
-        self.assertEqual(self.result()[1]["LOG-001"].severity, Severity.OK)
+        self.assertNotIn("LOG-001", self.result()[1])
 
     def test_scope_and_reports(self):
         w(self.root, "cluster_settings.json", "{")

@@ -232,7 +232,7 @@ def _es_log_files(files):
     return out
 
 
-D_KNOWN = ("Elasticsearch 9.6.0 known issues", "https://www.elastic.co/docs/release-notes/elasticsearch/known-issues")
+D_KNOWN = ("Elasticsearch known issues", "https://www.elastic.co/docs/release-notes/elasticsearch/known-issues")
 
 
 def r_logs(ctx):
@@ -267,7 +267,7 @@ def r_logs(ctx):
         if not text:
             continue
         scanned += 1
-        if ctx.exact_960:
+        if ctx.versions.pek_window:
             pek += sum("cannot wrap PEK for disk" in line for line in text.splitlines())
         for pat, sev, label, hint in _LOG_PATTERNS:
             rx = re.compile(pat, re.IGNORECASE)

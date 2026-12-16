@@ -26,9 +26,9 @@ D_ILM = ("Rollover (ILM)",
 D_SHARDS = ("Size your shards",
             "https://www.elastic.co/docs/deploy-manage/production-guidance/optimize-performance/size-shards")
 D_VOTE = ("Voting configuration exclusions",
-          "https://www.elastic.co/docs/api/doc/elasticsearch/operation/operation-cluster-post-voting-config-exclusions")
-D_SHUT = ("Node shutdown API",
-          "https://www.elastic.co/docs/api/doc/elasticsearch/group/endpoint-shutdown")
+          "https://www.elastic.co/docs/api/elasticsearch/v9/operation/operation-cluster-post-voting-config-exclusions")
+D_SHUT = ("Add and remove Elasticsearch nodes",
+          "https://www.elastic.co/docs/deploy-manage/maintenance/add-and-remove-elasticsearch-nodes")
 D_KNN = ("Tune approximate kNN search",
          "https://www.elastic.co/docs/deploy-manage/production-guidance/optimize-performance/approximate-knn-search")
 
@@ -89,19 +89,24 @@ def r_mapping_limits_actual(ctx):
             raw = ctx.index_setting(name, "index.mapping.total_fields.ignore_dynamic_beyond_limit")
             if raw is None:
                 raw = default_for("index.mapping.total_fields.ignore_dynamic_beyond_limit", ctx, index=name)
+            if raw is None:
+                ctx.uncertain_defaults.add((name, "index.mapping.total_fields.ignore_dynamic_beyond_limit"))
             ign = str(raw).lower() == "true"
             ignored += 1 if ign else 0
-            near.append([name, fmt_num(total), fmt_num(limit), "%.0f%%" % (total * 100.0 / limit), "true" if ign else "false",
+            near.append([name, fmt_num(total), fmt_num(limit), "%.0f%%" % (total * 100.0 / limit), "true" if ign else "false" if raw is not None else "-",
                          _template_owner(ctx, name)])
         for f in fielddata:
             fd_rows.append([name, f])
+        if not nested:
+            continue
+        key = "index.mapping.nested_fields.limit"
+        raw = ctx.index_setting(name, key)
         try:
-            nlimit = int(ctx.index_setting(name, "index.mapping.nested_fields.limit")
-                         or default_for("index.mapping.nested_fields.limit", ctx, index=name)
-                         or (100 if ctx.version_tuple >= (9, 3, 0) else 50))
+            nlimit = int(str(raw if raw is not None else default_for(key, ctx, index=name)))
         except (TypeError, ValueError):
-            nlimit = 100 if ctx.version_tuple >= (9, 3, 0) else 50
-        if nlimit and nested >= nlimit * ctx.t["nested_fields_near_limit_pct"] / 100.0:
+            ctx.uncertain_defaults.add((name, key))
+            continue
+        if nlimit > 0 and nested >= nlimit * ctx.t["nested_fields_near_limit_pct"] / 100.0:
             nest_rows.append([name, nested, nlimit])
     out = []
     if near:
@@ -150,11 +155,17 @@ def r_vector_mapping_actual(ctx):
             created = int(str(ctx.index_setting(name, "index.version.created")))
         except (TypeError, ValueError):
             created = None
-        quant_default = (created >= 8505000) if created else ctx.version_tuple >= (8, 14, 0)
-        indexed_default = (created >= 8500000) if created else ctx.version_tuple >= (8, 11, 0)
+        known = created is not None and 1000000 <= created < 10000000
+        quant_default = known and created >= 8505000
+        indexed_default = known and created >= 8500000
         for field, f in m["vectors"]:
             idx = f.get("index")
-            if str(idx).lower() == "false" or (idx is None and not indexed_default):
+            if str(idx).lower() == "false":
+                continue
+            if not known and (idx is None or not dig(f, "index_options", "type")):
+                ctx.uncertain_defaults.add((name, "dense_vector.index_options"))
+                continue
+            if idx is None and not indexed_default:
                 continue
             try:
                 dims = int(f.get("dims") or 0)
@@ -198,7 +209,7 @@ def r_ilm_policies(ctx):
     max_primary_shard_docs above 200,000,000 → Info (ILM-007): from 8.8 rollover always runs at 200M documents per shard, so a higher
     value has no effect (official). Before 8.8 there is no such implicit condition, so ILM-007 is not raised.
     """
-    implicit = not ((0, 0, 0) < ctx.version_tuple < (8, 8, 0))
+    implicit = ctx.version_tuple >= (8, 8, 0)
     no_size, too_big, no_delete, docs_noop = [], [], [], []
     no_rollover = False
     non_ilm = {ds.get("name") for ds in dicts(ctx.data_streams)
@@ -682,7 +693,7 @@ def r_watcher_autoscaling_rollup(ctx):
             source="commercial/autoscaling_capacity.json"))
     jobs = dicts(ctx.rollup_jobs.get("jobs"))
     if jobs:
-        dep = not ((0, 0, 0) < ctx.version_tuple < (8, 11, 0))
+        dep = ctx.version_tuple >= (8, 11, 0)
         out.append(Finding(
             "OPS-006", OPS, Severity.INFO,
             T("rules.deep.r_watcher_autoscaling_rollup.14") if dep else T("rules.deep.r_watcher_autoscaling_rollup.20"),
@@ -813,7 +824,7 @@ def r_search_usage(ctx):
 
 # ------------------------------------------------------------------ force merge
 D_FORCEMERGE = ("Force merge API",
-                "https://www.elastic.co/docs/api/doc/elasticsearch/operation/operation-indices-forcemerge")
+                "https://www.elastic.co/docs/api/elasticsearch/v9/operation/operation-indices-forcemerge")
 D_ILM_FM = ("Force merge (ILM)",
             "https://www.elastic.co/docs/reference/elasticsearch/index-lifecycle-actions/ilm-forcemerge")
 _PHASE_TIER = {"hot": "hot", "warm": "warm", "cold": "cold"}

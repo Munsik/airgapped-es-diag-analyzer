@@ -35,8 +35,8 @@ D_INDEX_MODULES = ("Index modules (index.max_result_window)",
                    "https://www.elastic.co/docs/reference/elasticsearch/index-settings/index-modules")
 D_BOOT = ("Bootstrap checks",
           "https://www.elastic.co/docs/deploy-manage/deploy/self-managed/bootstrap-checks")
-D_GEN = ("General recommendations",
-         "https://www.elastic.co/docs/deploy-manage/production-guidance/general-recommendations")
+D_GEN = ("Production guidance",
+         "https://www.elastic.co/docs/deploy-manage/production-guidance")
 D_KNN = ("Tune approximate kNN search",
          "https://www.elastic.co/docs/deploy-manage/production-guidance/optimize-performance/approximate-knn-search")
 D_ROLLOVER = ("Rollover (ILM): max_primary_shard_docs",
@@ -50,7 +50,7 @@ D_LOGSDB = ("Configure a logs data stream",
 D_SORT = ("Index sorting settings",
           "https://www.elastic.co/docs/reference/elasticsearch/index-settings/sorting")
 D_FORCEMERGE = ("Force merge API",
-                "https://www.elastic.co/docs/api/doc/elasticsearch/operation/operation-indices-forcemerge")
+                "https://www.elastic.co/docs/api/elasticsearch/v9/operation/operation-indices-forcemerge")
 
 GB = 1024 ** 3
 
@@ -262,7 +262,7 @@ def r_docs_per_shard(ctx):
     The write index and indices without rollover keep SHD-008. The implicit 200M rollover exists from 8.8 (ILM source), so before 8.8
     rolled-over indices also keep SHD-008.
     """
-    implicit = not ((0, 0, 0) < ctx.version_tuple < (8, 8, 0))
+    implicit = ctx.version_tuple >= (8, 8, 0)
     pri_count = collections.Counter()
     for s in ctx.shards:
         if (s.get("prirep") or "").lower() == "p":
@@ -339,7 +339,7 @@ def _rollover_trigger(ctx, idx, docs, shard_bytes, is_write):
     if is_write:
         return T("rules.guidance.r_logsdb_shard_size.20")
     ro = ctx.rollover_conditions(ctx.ilm_policy_of(idx))
-    if docs is not None and docs >= ctx.t["ilm_implicit_max_shard_docs"] and not ((0, 0, 0) < ctx.version_tuple < (8, 8, 0)):
+    if docs is not None and docs >= ctx.t["ilm_implicit_max_shard_docs"] and ctx.version_tuple >= (8, 8, 0):
         return T("rules.guidance.r_logsdb_shard_size.21")
     mds = num(ro, "max_primary_shard_docs", default=None)
     if mds and docs is not None and docs >= mds * 0.95:
@@ -604,7 +604,7 @@ def r_empty_indices(ctx):
     return [Finding(
         "SHD-011", SIZ, Severity.WARNING, T("rules.guidance.r_empty_indices.01"),
         observed=T("rules.guidance.r_empty_indices.02") % (len(rows), total_shards),
-        impact=T("rules.guidance.r_empty_indices.03") if ctx.version_tuple >= (8, 5, 0) or ctx.version_tuple == (0, 0, 0)
+        impact=T("rules.guidance.r_empty_indices.03") if ctx.version_tuple >= (8, 5, 0)
         else T("rules.guidance.r_empty_indices.07"),
         recommend=T("rules.guidance.r_empty_indices.04"),
         evidence=table(["index", T("rules.guidance.r_empty_indices.05"), T("rules.guidance.r_empty_indices.06")], rows[: ctx.t["top_n"]]),
@@ -895,7 +895,7 @@ def r_source_mode(ctx):
         if summ.get("source_disabled"):
             disabled.append([name, "_source.enabled: false"])
             seen.add(name)
-    mode_default = ctx.version_tuple >= (8, 17, 0) or ctx.version_tuple == (0, 0, 0)
+    mode_default = ctx.version_tuple >= (8, 17, 0)
     for name in ctx.index_settings.keys():
         if ctx.is_system_index(name) or name in seen:
             continue
@@ -1087,10 +1087,9 @@ def r_vector_quantization(ctx):
     time_series included) are skipped: the vectors are not stored in _source there.
     """
     import fnmatch
-    latest = ctx.version_tuple == (0, 0, 0)     # unknown version: treated as the latest, as in VEC-003 and DISK-007
-    rate_dim = not ((0, 0, 0) < ctx.version_tuple < (8, 12, 0))
-    quant_default = latest or ctx.version_tuple >= (8, 14, 0)
-    indexed_default = latest or ctx.version_tuple >= (8, 11, 0)
+    rate_dim = ctx.version_tuple >= (8, 12, 0)
+    quant_default = ctx.version_tuple >= (8, 14, 0)
+    indexed_default = ctx.version_tuple >= (8, 11, 0)
     rows_dim, rows_src = [], []
 
     def walk(props, path, tname, bucket):
@@ -1127,7 +1126,7 @@ def r_vector_quantization(ctx):
         excl = dig(settings, "index", "mapping", "exclude_source_vectors")
         if excl is None:
             excl = settings.get("index.mapping.exclude_source_vectors")
-        if ctx.version_tuple >= (9, 2, 0) or ctx.version_tuple == (0, 0, 0):
+        if ctx.version_tuple >= (9, 2, 0):
             if str(excl).lower() == "false":
                 rows_src.append([tname, ", ".join(found)])
         else:
@@ -1155,10 +1154,10 @@ def r_vector_quantization(ctx):
     if rows_src:
         out.append(Finding(
             "VEC-003", VEC, Severity.INFO, T("rules.guidance.r_vector_quantization.06"),
-            observed=(T("rules.guidance.r_vector_quantization.07") if ctx.version_tuple >= (9, 2, 0) or ctx.version_tuple == (0, 0, 0)
+            observed=(T("rules.guidance.r_vector_quantization.07") if ctx.version_tuple >= (9, 2, 0)
                       else T("rules.guidance.r_vector_quantization.12")) % len(rows_src),
             impact=T("rules.guidance.r_vector_quantization.08"),
-            recommend=T("rules.guidance.r_vector_quantization.09") if ctx.version_tuple >= (9, 2, 0) or ctx.version_tuple == (0, 0, 0)
+            recommend=T("rules.guidance.r_vector_quantization.09") if ctx.version_tuple >= (9, 2, 0)
             else T("rules.guidance.r_vector_quantization.13"),
             evidence=table(["template", T("rules.guidance.r_vector_quantization.10")], rows_src[: ctx.t["top_n"]]),
             refs=[D_KNN], source="index_templates.json / component_templates.json"))

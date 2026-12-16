@@ -281,10 +281,13 @@ def render(result):
     o.append("</div></header>")
 
     scope = result.scope
-    limited = scope["skipped"] or result.errors or scope["only_modules"] or scope["es96_checks_withheld"]
+    limited = scope["skipped"] or result.errors or scope["only_modules"] or not result.ctx.versions.matched or scope["uncertain_defaults"]
     o.append("<section class='scope%s'><h2>%s</h2>" % (" limited" if limited else "", e(T("scope.title"))))
     for line in result.scope_lines():
         o.append("<p>%s</p>" % e(line))
+    if scope["excluded"]:
+        o.append("<details><summary>%s (%d)</summary><p>%s</p></details>" %
+                 (e(T("scope.excluded")), len(scope["excluded"]), e(", ".join(scope["excluded"]))))
     o.append("<a href='#filters'>%s</a>" % e(T("scope.findings")))
     if scope["skipped"]:
         o.append("<a href='#skipped'>%s</a>" % e(T("scope.skipped")))
@@ -325,7 +328,7 @@ def render(result):
 
     # ---------- Results by area ----------
     o.append(T("report.html.render.26"))
-    _st = {"action": "c", "review": "w", "good": "o", "none": "i"}
+    _st = {"partial": "i", "action": "c", "review": "w", "good": "o", "none": "i"}
     for a in result.area_summary():
         o.append("<tr><td class='n'>%s</td><td><span class='tag %s'>%s</span></td><td>%d</td><td>%d</td>"
                  "<td>%d</td><td>%d</td><td>%s</td></tr>"
