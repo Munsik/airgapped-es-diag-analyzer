@@ -9,6 +9,7 @@ Each entry is written as "previous behavior → current behavior (reason)". Use 
 
 126 single-bundle rules and 11 bundle-comparison rules, 188 finding IDs excluding comparisons, 104 settings in the knowledge base.
 
+- Added offline HTML charts for severity, actionable findings by area, node usage and estimated storage headroom. Chart links open the matching evidence.
 - Separate lookup sizing from availability. Refine managed host and policy guidance, and surface ECH monitoring retention and shares of estimated ingest.
 - Reconcile version evidence and limit advice when uncertain. Resolve queues by node, mmap guidance by release and mapping defaults by creation ID. Suppress finding deltas across upgrades.
 - Link 202 finding IDs to official references in console, Markdown, HTML, JSON and masked Support summaries.

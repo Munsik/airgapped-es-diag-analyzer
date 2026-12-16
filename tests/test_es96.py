@@ -130,7 +130,15 @@ class Checks(unittest.TestCase):
         manifest = self.read("manifest.json")
         manifest.update(runner="ech", collectionDate="2026-09-25T00:00:00Z")
         w(self.root, "manifest.json", manifest)
-        f = self.result()[1]["COST-004"]
+        r, findings = self.result()
+        f = findings["COST-004"]
+        self.assertEqual(f.chart["share"], 1)
+        self.assertIn("class='forecast'", html.render(r))
+        self.assertNotIn("chart", f.to_dict())
+        f.chart["name"] = "<b>unsafe</b>"
+        self.assertIn("&lt;b&gt;unsafe&lt;/b&gt;", html.render(r))
+        f.chart = None
+        self.assertNotIn("class='forecast'", html.render(r))
         self.assertIn(T("ech.retention"), f.observed)
         self.assertEqual(f.evidence["rows"][0][2], "100.0%")
         b.policies[pol]["policy"]["phases"]["delete"] = {"min_age": "20d"}
@@ -207,6 +215,26 @@ class Checks(unittest.TestCase):
         self.assertTrue(fs["LOG-001"].refs)
         w(self.root, "logs/server.log", "")
         self.assertNotIn("LOG-001", self.result()[1])
+
+    def test_overview(self):
+        r, fs = self.result(skip_ok=True)
+        page = html.render(r)
+        self.assertIn("class='ring'", page)
+        self.assertIn("<strong>%d</strong>" % sum(r.counts.values()), page)
+        self.assertNotIn("data-show='OK'", page)
+        self.assertNotIn("<script src=", page)
+        self.assertIn("id='group'", page)
+        for i in range(len(r.ctx.nodes)):
+            self.assertIn("id='node-%d'" % i, page)
+        for fd, _ in r.priority()[:3]:
+            self.assertIn("data-jump='%s'" % fd.id, page)
+        for a in r.area_summary():
+            if a["critical"] or a["warning"]:
+                self.assertIn("data-show='act' data-group='%s'" % a["area_id"], page)
+        # No metrics in the input must not produce a zero-utilization chart.
+        (self.root / "nodes_stats.json").unlink()
+        page = html.render(self.result()[0])
+        self.assertNotIn("class='measure'", page)
 
     def test_versions(self):
         for version in ("9.5.3", "9.6.1", "9.7.0", "unknown"):

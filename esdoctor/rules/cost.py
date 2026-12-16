@@ -409,7 +409,7 @@ def r_ingest_headroom(ctx):
                         and stream in contrib and ctx.ilm_policy_of(name) == "elastic-cloud-logs"):
                     cloud.add(stream)
     extra = T("ech.retention") if cloud else ""
-    return [Finding(
+    finding = Finding(
         "COST-004", CAT, Severity.WARNING if warn else Severity.INFO, T("rules.cost.r_ingest_headroom.01"),
         observed=T("rules.cost.r_ingest_headroom.02") % (
             fmt_bytes(daily), span / DAY_MS, ", ".join(sorted(landing)), nodes, fmt_bytes(head),
@@ -417,7 +417,14 @@ def r_ingest_headroom(ctx):
         impact=T("rules.cost.r_ingest_headroom.03"),
         recommend=(T("ech.retain") if cloud else "") + T("rules.cost.r_ingest_headroom.04"),
         evidence=table([T("rules.cost.r_ingest_headroom.05"), T("rules.cost.r_ingest_headroom.06"), T("ech.share")], top),
-        refs=[D_TIERS], source="settings.json / indices_stats.json / nodes_stats.json / commercial/data_stream.json / commercial/ilm_explain.json / commercial/ilm_policies.json")]
+        refs=[D_TIERS], source="settings.json / indices_stats.json / nodes_stats.json / commercial/data_stream.json / commercial/ilm_explain.json / commercial/ilm_policies.json")
+    # Do not chart an incomplete capacity denominator as measured free space.
+    if (all(n.fs_total and n.fs_avail is not None and ctx.watermark_used_pct("high", n.fs_total)
+            for n in ctx.data_nodes if tiers.get(n.name) in landing) and days is not None):
+        name, part = contrib.most_common(1)[0]
+        finding.chart = dict(rate=daily, days=days, head=head, window=span / DAY_MS,
+                             name=name, share=part / window_bytes, tiers=sorted(landing))
+    return [finding]
 
 
 DS_TYPES = ("logs", "metrics", "traces", "synthetics")

@@ -336,7 +336,11 @@ logsdb stores data efficiently, so it usually reaches 200M documents before 50GB
 
 ## Report layout
 
-The HTML report (single file) has this order. Markdown and console output contain the same content.
+**HTML overview.** Select a severity in the legend to filter findings. An area bar selects critical and warning findings in that area. Select a priority to clear filters and go to the finding and its official references. All charts work offline in the single HTML file.
+
+Switch between disk, CPU and memory pressure. Each chart ranks up to five nodes with reported values. Select a node to see its full row. Storage outlook uses COST-004 when capacity inputs are available. The estimated days of headroom from one snapshot do not predict when an individual node will fill. Hidden OK findings remain in distribution totals.
+
+The following sections appear in HTML. Markdown and console reports retain the written evidence.
 
 1. Header and analysis scope (completed, skipped, errors and validation limits), cluster, version, deployment type, collection time and mode, tool version and baseline, overall result, severity counts
 2. **Bottleneck summary**: five questions with a verdict, the symptoms and findings it rests on, and where to look next (see below)
@@ -472,7 +476,7 @@ Results for checks requiring a real bundle are historical reference results. The
 
 | Check | Content | Current result |
 | --- | --- | --- |
-| `tests/lint_format.py` | Static check of `%` format strings, including format errors in branches that never run | 1084 strings, 0 problems |
+| `tests/lint_format.py` | Static check of `%` format strings, including format errors in branches that never run | 1098 strings, 0 problems |
 | `tests/verify_logic.py` | Assertions on calculation logic: watermarks, GC logs, cross-check against the settings knowledge base, multi-tier, mounted indices and write block cases. Runs in Korean and English | 110 passed |
 | `tests/drive_branches.py` | Check expected findings and severities across 64 scenarios using a synthetic multi-node bundle | 64 passed, 0 failed |
 | `tests/fuzz_rules.py` | Mutations: missing fields, null, numbers as strings (`--harsh` uses arbitrary types) | 0 failures |

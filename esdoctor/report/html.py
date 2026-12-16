@@ -1,12 +1,13 @@
 # -*- coding: utf-8 -*-
 """Single-file HTML report. It references no external CSS, JS, fonts or images (air-gapped use).
 
-Charts are plain CSS bars. No chart library is used, so one file opens in any browser.
+Charts are inline SVG and CSS. No chart library is used, so one file opens in any browser.
 """
 
 import html as _h
 import json
 
+from . import dashboard
 from ..i18n import T, get_lang
 from ..basis import ALL, label as basis_label
 from .. import bottleneck as btl
@@ -30,19 +31,6 @@ header{border-bottom:2px solid var(--ink);padding-bottom:20px;margin-bottom:28px
 h1{font-size:15px;font-weight:600;letter-spacing:.02em;margin:0 0 14px;color:var(--muted)}
 .cluster{font-size:30px;font-weight:700;letter-spacing:-.01em;margin:0;word-break:break-all}
 .sub{color:var(--muted);margin-top:6px}
-.verdict{display:flex;flex-wrap:wrap;gap:28px;align-items:center;margin-top:22px}
-.verdict>div{margin-right:20px}
-.grade{font-size:18px;font-weight:600}
-.sevbar{display:flex;height:10px;width:320px;max-width:60vw;margin-top:10px;
-  border:1px solid var(--line);background:var(--bar-track)}
-.sevbar i{display:block;height:100%}
-.sevbar i.c{background:var(--crit)} .sevbar i.w{background:var(--warn)}
-.sevbar i.i{background:var(--info)} .sevbar i.o{background:var(--bar-ok)}
-.pills{display:flex;gap:8px;flex-wrap:wrap;margin-top:8px}
-.pill{border:1px solid var(--line);background:var(--surface);padding:3px 10px;border-radius:2px;
-  font-size:13px}
-.pill.c{color:var(--crit);border-color:#e6bcb8} .pill.w{color:var(--warn);border-color:#e6d3a8}
-.pill.i{color:var(--info);border-color:#bcccdd} .pill.o{color:var(--ok);border-color:#b7d3c6}
 .facts{display:flex;flex-wrap:wrap;background:var(--line);border:1px solid var(--line);
   margin-top:24px;gap:1px}
 .facts div{background:var(--surface);padding:10px 12px;flex:1 1 150px;min-width:150px}
@@ -135,16 +123,36 @@ JS = """
   var level='all', cat='all', q='';
   var qi=document.getElementById('fq');
   var basis=document.getElementById('basis');
+  var group=document.getElementById('group');
   var nav=document.querySelector('.nav');
   function offset(){
     var h=getComputedStyle(nav).position==='sticky' ? nav.offsetHeight : 0;
     document.documentElement.style.setProperty('--nav-height',(h+12)+'px');
   }
   window.addEventListener('resize',offset);
-  function reset(){
-    level='all'; cat='all'; q=''; qi.value=''; basis.value='all'; apply();
+  function reset(show,area){
+    level=show||'all'; group.value=area||'all'; cat='all'; q=''; qi.value=''; basis.value='all'; apply();
   }
-  document.getElementById('reset').addEventListener('click',reset);
+  document.getElementById('reset').addEventListener('click',function(){reset();});
+  group.addEventListener('change',function(){cat='all';apply();});
+  document.querySelectorAll('[data-show]').forEach(function(a){
+    a.addEventListener('click',function(ev){
+      ev.preventDefault(); reset(a.dataset.show,a.dataset.group);
+      document.getElementById('filters').scrollIntoView({block:'start'});
+      nav.querySelector('[data-level][aria-pressed=true]').focus({preventScroll:true});
+    });
+  });
+  document.querySelectorAll('.switch button').forEach(function(b){
+    b.addEventListener('click',function(){
+      document.querySelectorAll('.switch button').forEach(function(t){
+        t.setAttribute('aria-pressed',t===b);
+        document.getElementById(t.getAttribute('aria-controls')).hidden=t!==b;
+      });
+    });
+  });
+  var back=document.querySelector('.back');
+  function toggleBack(){back.hidden=window.scrollY<420;}
+  window.addEventListener('scroll',toggleBack,{passive:true}); toggleBack();
   basis.addEventListener('change',apply);
   var lb=document.querySelectorAll('.nav button[data-level]');
   var cb=document.querySelectorAll('.nav button[data-cat]');
@@ -153,7 +161,7 @@ JS = """
     document.querySelectorAll('.f').forEach(function(el){
       var s=el.getAttribute('data-sev'), c=el.getAttribute('data-cat');
       var okL = level==='all' || s===level || (level==='act' && (s==='CRITICAL'||s==='WARNING'));
-      var okC = cat==='all' || c===cat;
+      var okC = (cat==='all' || c===cat) && (group.value==='all' || el.dataset.group===group.value);
       var okB = basis.value==='all' || basis.value===el.dataset.basis;
       var okQ = true;
       var det = el.querySelector('details');
@@ -195,14 +203,14 @@ JS = """
   }
   if(qi){qi.addEventListener('input',function(){q=qi.value.trim().toLowerCase();apply();});}
   lb.forEach(function(b){b.addEventListener('click',function(){level=b.dataset.level;apply();});});
-  cb.forEach(function(b){b.addEventListener('click',function(){cat=b.dataset.cat;apply();
+  cb.forEach(function(b){b.addEventListener('click',function(){cat=b.dataset.cat;group.value='all';apply();
     var first=document.querySelector('h2[data-cat]:not([style*="none"])');
     if(first){first.scrollIntoView({behavior:'smooth',block:'start'});}});});
   document.querySelectorAll('a[data-jump]').forEach(function(a){
     a.addEventListener('click',function(ev){
       ev.preventDefault(); reset();
       var t=document.getElementById(a.getAttribute('data-jump'));
-      if(t){t.scrollIntoView({behavior:'smooth',block:'center'}); t.style.outline='2px solid #15181b';
+      if(t){t.setAttribute('tabindex','-1'); t.focus({preventScroll:true});t.scrollIntoView({block:'start'}); t.style.outline='2px solid #15181b';
         setTimeout(function(){t.style.outline='';},1500);}
     });
   });
@@ -239,36 +247,28 @@ def _bar(value, warn, crit, suffix="%", scale=100.0, label=None):
 
 def render(result):
     f = result.display_facts()
-    c = result.counts
     o = []
     o.append("<!DOCTYPE html><html lang='%s'><head><meta charset='utf-8'>" % get_lang())
     o.append("<meta name='viewport' content='width=device-width,initial-scale=1'>")
     o.append(T("report.html.render.01") % e(f["cluster_name"]))
-    o.append("<style>%s</style></head><body><div class='wrap'>" % CSS)
+    o.append("<style>%s</style></head><body><div class='wrap'>" % (CSS + dashboard.CSS))
 
     # ---------- header ----------
-    o.append("<header>")
-    o.append(T("report.html.render.02"))
-    o.append("<p class='cluster'>%s</p>" % e(f["cluster_name"]))
+    nav = [('filters', 'dashboard.detail')]
+    if result.actionable():
+        nav.insert(0, ('priority', 'dashboard.priority'))
+    if f['nodes']:
+        nav.insert(0, ('nodes', 'dashboard.nodes'))
+    if result.diff_summary:
+        nav.insert(0, ('comparison', 'dashboard.compare'))
+    o.append("<header id='overview'><div class='mast'>%s<nav>%s</nav></div>" %
+             (T("report.html.render.02"), "".join("<a href='#%s'>%s</a>" %
+              (target, dashboard.label(key)) for target, key in nav)))
+    o.append("<div class='identity'><p class='cluster'>%s</p><span class='grade'>%s</span></div>" %
+             (e(f["cluster_name"]), e(result.grade)))
     o.append(T("report.html.render.03")
              % (e(f["version"]), e(f.get("deployment")), e(f.get("collected_display") or f["collected_at"]),
                 e(f["diag_type"]), T("report.html.render.04") if f["has_logs"] else T("report.html.render.05")))
-    o.append(T("report.html.render.06")
-             % (e(f.get("tool_version")), e(f.get("baseline"))))
-    total = max(1, sum(c.values()))
-    o.append(T("report.html.render.07")
-             % e(result.grade))
-    o.append("<div class='sevbar'>")
-    for key, cls in ((Severity.CRITICAL, "c"), (Severity.WARNING, "w"),
-                     (Severity.INFO, "i"), (Severity.OK, "o")):
-        if c[key]:
-            o.append("<i class='%s' style='width:%.1f%%'></i>" % (cls, c[key] / float(total) * 100))
-    o.append("</div><div class='pills'>")
-    o.append(T("report.html.render.08") % c[Severity.CRITICAL])
-    o.append(T("report.html.render.09") % c[Severity.WARNING])
-    o.append(T("report.html.render.10") % c[Severity.INFO])
-    o.append(T("report.html.render.11") % c[Severity.OK])
-    o.append("</div></div></div>")
     o.append("<div class='facts'>")
     for label, val in [
         (T("report.html.render.12"), f["status"]), (T("report.html.render.13"), T("report.html.render.14") % f["nodes_total"]),
@@ -277,23 +277,35 @@ def render(result):
         (T("report.html.render.19"), "{:,}".format(f["docs"]) if isinstance(f["docs"], int) else f["docs"]),
         (T("report.html.render.20"), f["store"]), (T("report.html.render.21"), f["license"]),
     ]:
-        o.append("<div><span>%s</span><strong>%s</strong></div>" % (e(label), e(val)))
+        color = str(val).lower() if label == T("report.html.render.12") else ''
+        o.append("<div><span>%s</span><strong class='%s'>%s</strong></div>" %
+                 (e(label), color if color in ('green', 'yellow', 'red') else '', e("{:,}".format(val) if isinstance(val, int) else val)))
     o.append("</div></header>")
 
     scope = result.scope
     limited = scope["skipped"] or result.errors or scope["only_modules"] or not result.ctx.versions.matched or scope["uncertain_defaults"]
-    o.append("<section class='scope%s'><h2>%s</h2>" % (" limited" if limited else "", e(T("scope.title"))))
+    limited = limited or scope["comparison_withheld"] or scope["es96_checks_withheld"]
+    o.append("<section id='scope' class='scope%s'><div class='scopeLine'><h2>%s</h2><span>%s</span>" %
+             (" limited" if limited else "", e(T("scope.title")), dashboard.label("dashboard.coverage") %
+              (scope["selected"], scope["completed"], scope["skipped"], scope["failed"])))
+    if limited:
+        o.append("<strong>%s</strong>" % dashboard.label("dashboard.limited"))
+    if scope["skipped"]:
+        o.append("<a href='#skipped'>%s</a>" % e(T("scope.skipped")))
+    if result.errors:
+        o.append("<a href='#errors'>%s</a>" % e(T("scope.errors")))
+    o.append("</div><details%s><summary>%s</summary>" %
+             (" open" if not result.ctx.versions.matched or result.errors or scope["only_modules"] else "",
+              e(f.get("baseline"))))
+    o.append(T("report.html.render.06") % (e(f.get("tool_version")), e(f.get("baseline"))))
     for line in result.scope_lines():
         o.append("<p>%s</p>" % e(line))
     if scope["excluded"]:
         o.append("<details><summary>%s (%d)</summary><p>%s</p></details>" %
                  (e(T("scope.excluded")), len(scope["excluded"]), e(", ".join(scope["excluded"]))))
-    o.append("<a href='#filters'>%s</a>" % e(T("scope.findings")))
-    if scope["skipped"]:
-        o.append("<a href='#skipped'>%s</a>" % e(T("scope.skipped")))
-    if result.errors:
-        o.append("<a href='#errors'>%s</a>" % e(T("scope.errors")))
-    o.append("</section>")
+    o.append("</details></section>")
+    o.append(dashboard.render(result, f))
+    o.append("<a class='back' href='#overview' hidden>↑ %s</a>" % dashboard.label("dashboard.return"))
 
     # ---------- Bottleneck summary ----------
     rows = result.bottleneck()
@@ -316,7 +328,7 @@ def render(result):
         n_all = len(result.actionable())
         sub = (T("report.html.render.22") % n_all) if n_all == len(act) else \
               (T("report.html.render.23") % (n_all, len(act)))
-        o.append(T("report.html.render.24") % sub)
+        o.append(T("report.html.render.24").replace("<h2>", "<h2 id='priority'>", 1) % sub)
         for fd, rel in act:
             relh = ""
             if rel:
@@ -327,7 +339,7 @@ def render(result):
         o.append("</ol>")
 
     # ---------- Results by area ----------
-    o.append(T("report.html.render.26"))
+    o.append(T("report.html.render.26").replace("<h2>", "<h2 id='areas'>", 1))
     _st = {"partial": "i", "action": "c", "review": "w", "good": "o", "none": "i"}
     for a in result.area_summary():
         o.append("<tr><td class='n'>%s</td><td><span class='tag %s'>%s</span></td><td>%d</td><td>%d</td>"
@@ -340,7 +352,7 @@ def render(result):
     ds = getattr(result, "diff_summary", None)
     if ds:
         hrs = ds.get("hours")
-        o.append(T("report.html.render.27")
+        o.append(T("report.html.render.27").replace("<h2>", "<h2 id='comparison'>", 1)
                  % ((T("report.html.render.28") % hrs) if hrs else T("report.html.render.29")))
         o.append("<div class='scroll'>")
         o.append(_table({"columns": ds["columns"], "rows": ds["rows"]}))
@@ -355,7 +367,7 @@ def render(result):
 
     # ---------- Node status matrix ----------
     if f["nodes"]:
-        o.append(T("report.html.render.31"))
+        o.append(T("report.html.render.31").replace("<h2>", "<h2 id='nodes'>", 1))
         o.append(T("report.html.render.32"))
         counts = [n.get("shard_count") or 0 for n in f["nodes"]]
         max_shards = max(counts or [1]) or 1
@@ -367,14 +379,14 @@ def render(result):
         tier_avg = dict((k, sum(v) / float(len(v))) for k, v in tier_avg.items())
         th = result.ctx.t
         never = float("inf")
-        for n in f["nodes"]:
+        for i, n in enumerate(f["nodes"]):
             roles = []
             if n.get("is_master"):
                 roles.append("master")
             if n.get("is_data"):
                 roles.append("data")
-            o.append("<tr><td class='n'>%s</td><td>%s</td>"
-                     % (e(n["name"]), e("/".join(roles) or "-")))
+            o.append("<tr id='node-%d'><td class='n'>%s</td><td>%s</td>"
+                     % (i, e(n["name"]), e("/".join(roles) or "-")))
             o.append(_bar(n.get("mem_pressure_num"), th["heap_used_pct_warn"], th["heap_used_pct_crit"]))
             o.append(_bar(n.get("cpu_pct_num"), th["tier_cpu_pct_warn"], never))
             rated = n.get("load_rated")
@@ -414,6 +426,7 @@ def render(result):
             cats.append(fd.category)
     o.append("<div id='filters'></div>")
     o.append(T("report.html.render.36"))
+    o.append(dashboard.options(result))
     for cat in cats:
         o.append("<button data-cat='%s'>%s</button>" % (e(category_label(cat)), e(category_label(cat))))
     o.append("<span class='sep'></span><select id='basis' aria-label='%s'><option value='all'>%s</option>"
@@ -427,6 +440,7 @@ def render(result):
     o.append("<p id='empty' hidden>%s</p>" % e(T("html.empty")))
 
     # ---------- Findings ----------
+    groups = {cat: key for key, categories in result.AREAS for cat in categories}
     cur = None
     for fd in result.by_severity():
         if fd.category != cur:
@@ -435,7 +449,7 @@ def render(result):
             o.append(T("report.html.render.37")
                      % (e(category_label(cur)), _cat_id(category_label(cur)), e(category_label(cur)), n_cat))
         cls = _CLS[fd.severity]
-        o.append("<div class='f %s' data-sev='%s' data-basis='%s' data-cat='%s' id='%s'>" % (cls, fd.severity, e(fd.basis_id), e(category_label(fd.category)), e(fd.id)))
+        o.append("<div class='f %s' data-sev='%s' data-group='%s' data-basis='%s' data-cat='%s' id='%s'>" % (cls, fd.severity, e(groups.get(cur, "")), e(fd.basis_id), e(category_label(fd.category)), e(fd.id)))
         o.append("<h3><span class='tag %s'>%s</span>%s<span class='rid'>%s · %s</span></h3>"
                  % (cls, Severity.label(fd.severity), e(fd.title), e(fd.basis or ""), e(fd.id)))
         o.append("<dl>")
