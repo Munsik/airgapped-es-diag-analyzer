@@ -8,13 +8,17 @@
 
 | Item | Value |
 | --- | --- |
-| Tool version | esdoctor 0.14.3 |
-| Elasticsearch baseline version | 9.5 |
-| Official docs checked | 2026-10 |
-| Validated on real bundles | 9.4.4 (ECH, 3 nodes, single tier) / 9.5.3 (ECH, 14 nodes, hot/warm/cold/frozen), api mode |
+| Tool version | esdoctor 0.15.0 |
+| Elasticsearch baseline version | 9.6 |
+| Official docs checked | 2026-12 |
+| Validated on real bundles | 9.4.4 (ECH, 3 nodes, single tier) / 9.5.3 (ECH, 14 nodes, hot/warm/cold/frozen), api mode / 9.6.0 (ECH, API) |
 | Field-tested | Tuned for false positives and false negatives on a 9.5.3 multi-tier bundle. Compared file and field structure. Verified memory use on large bundles (cluster_state 190 MB, mapping 178 MB). |
-| Validated collection modes | Validated in api mode only. local and remote modes (including server logs and OS command output) may need further verification. |
+| Validated collection modes | Real API and single-node local captures. The 9.6.0 ECH capture used API mode only. Remote and multi-node local modes remain unverified. |
 | Minimum supported version | 8.0 (older versions work only for the APIs that exist in them) |
+
+Links explain the API or behavior. Tool thresholds, priorities and severity ratings are local judgments.
+
+VER-001 · [8.19 · setup upgrade](https://www.elastic.co/guide/en/elasticsearch/reference/8.19/setup-upgrade.html) · [8.19 · rolling upgrades](https://www.elastic.co/guide/en/elasticsearch/reference/8.19/rolling-upgrades.html) · [9.x · Versioning and availability](https://www.elastic.co/docs/get-started/versioning-availability) · [9.x · Upgrade Elasticsearch](https://www.elastic.co/docs/deploy-manage/upgrade/deployment-or-cluster/elasticsearch)
 
 ### Version-specific rules
 
@@ -25,13 +29,18 @@
 | 8.5 | DISK-* | Disk watermark max_headroom (200/150/100 GB) applies |
 | 8.8 | IDX-015 | index.translog.flush_threshold_size defaults to 10GB (512MB before) |
 | 8.14 | VEC-002 | dense_vector defaults to int8_hnsw (quantized) when index_options is not set |
+| 8.16 | SYS-001 | For mmap the recommended vm.max_map_count rises from 262144 to 1048576. The bootstrap minimum remains 262144. |
 | 8.16 | SET-001 | cluster.routing.allocation.allow_rebalance defaults to always (indices_all_active before, or with the balanced allocator) |
+| 9.0 | SET-004 | Default search queue grows from 1000 to 1000 times the calculated pool size. |
 | 9.0 | IDX-013 | logsdb applies automatically to new logs-*-* data streams only |
 | 9.1 | VEC-002 | float vectors with 384 or more dimensions default to bbq_hnsw |
 | 9.2 | VEC-003 | index.mapping.exclude_source_vectors is enabled by default |
+| 9.2 | SET-004 | Default write queue changes from 10000 to max(10000, 750 × allocated processors). |
+| 9.3 | MAP-006, SET-006 | The nested field limit depends on the index creation ID. Use 100 from 9050000, 50 before. Withhold the comparison when unresolved. |
 | 9.5 | SET-006, DISK-006, DISK-007, IDX-013, PERF-008, OPS-007 | Merge policy defaults change (segments_per_tier 8, floor_segment 16mb, max_merge_at_once 16). The columnar and logsdb_columnar modes default to best_compression and synthetic _source, vectordb_document sets index.store.preload itself, and monitoring plugin collection is announced for removal in 10.0 |
+| 9.6 | ILM-003, ILM-010, ING-003, IDX-016, SNP-008, LOG-001, COST-004, OVS-002 | Check lookup exclusions, minimum lifecycle, ingest pipeline counts and deprecated settings. Check the PEK log message on 9.6.0 and before the 9.5.9 fix in 9.5.x. |
 
-If the analyzed cluster is newer than the baseline version, the report shows `VER-001`.
+VER-001 limits advice when version evidence is incomplete, mixed, Serverless or outside 8.0 to 8.19 and 9.0 to 9.6. The catalog uses 8.19 examples. Reports select each 8.x minor archive or the cumulative 9.x guide.
 
 ## Evidence basis
 
@@ -56,7 +65,7 @@ Each rule declares the input files it needs (`REQUIRES` in `esdoctor/rules/__ini
 - [Official guidance baselines (settings, shards, performance, disk, vectors)](#official-guidance-baselines-settings-shards-performance-disk-vectors): 25 rules
 - [Hot spots and balancing](#hot-spots-and-balancing): 7 rules
 - [Storage cost](#storage-cost): 6 rules
-- [Operations and security](#operations-and-security): 9 rules
+- [Operations and security](#operations-and-security): 13 rules
 - [Mappings, ILM policies, cluster coordination, detailed stats](#mappings-ilm-policies-cluster-coordination-detailed-stats): 18 rules
 - [Runtime (hot threads, logs)](#runtime-hot-threads-logs): 2 rules
 - [OS settings (syscalls/ in local and remote mode)](#os-settings-syscalls-in-local-and-remote-mode): 1 rule
@@ -75,7 +84,7 @@ Each rule declares the input files it needs (`REQUIRES` in `esdoctor/rules/__ini
 | Possible severities | Critical, Warning, OK |
 | Required input | (cluster_health.json) |
 | Source files | cluster_health.json |
-| References | [Troubleshooting shard allocation](https://www.elastic.co/docs/troubleshoot/elasticsearch/diagnose-unassigned-shards) |
+| References | [8.19 · cluster health](https://www.elastic.co/guide/en/elasticsearch/reference/8.19/cluster-health.html)<br>[8.19 · cluster allocation explain](https://www.elastic.co/guide/en/elasticsearch/reference/8.19/cluster-allocation-explain.html)<br>[9.x · Get the cluster health status](https://www.elastic.co/docs/api/elasticsearch/v9/operation/operation-cluster-health)<br>[9.x · Troubleshooting shard allocation](https://www.elastic.co/docs/troubleshoot/elasticsearch/diagnose-unassigned-shards) |
 
 **Decision logic**
 
@@ -92,7 +101,7 @@ Reports cluster_health.status as is. red → Critical, yellow → Warning, green
 | Thresholds | `top_n` = 15 ([Tool] Maximum rows in an evidence table) |
 | Required input | (indices.json or shards.json or cat_shards.txt) |
 | Source files | allocation_explain.json / indices.json / shards.json |
-| References | [Troubleshooting shard allocation](https://www.elastic.co/docs/troubleshoot/elasticsearch/diagnose-unassigned-shards) |
+| References | [8.19 · cluster allocation explain](https://www.elastic.co/guide/en/elasticsearch/reference/8.19/cluster-allocation-explain.html)<br>[9.x · Explain the shard allocations](https://www.elastic.co/docs/api/elasticsearch/v9/operation/operation-cluster-allocation-explain)<br>[9.x · Troubleshooting shard allocation](https://www.elastic.co/docs/troubleshoot/elasticsearch/diagnose-unassigned-shards) |
 
 **Decision logic**
 
@@ -108,6 +117,7 @@ Counts shards with state=UNASSIGNED in the shard list, grouped by unassigned.rea
 | Possible severities | Critical, Warning, Info, OK |
 | Required input | (internal_health.json) |
 | Source files | internal_health.json |
+| References | [8.19 · health api](https://www.elastic.co/guide/en/elasticsearch/reference/8.19/health-api.html)<br>[9.x · Get the cluster health](https://www.elastic.co/docs/api/elasticsearch/v9/operation/operation-health-report) |
 
 **Decision logic**
 
@@ -123,6 +133,7 @@ Passes through the Health API (_health_report) indicators. Any indicator red →
 | Thresholds | `max_task_wait_ms_warn` = 30,000 ([Tool])<br>`pending_tasks_crit` = 100 ([Tool])<br>`pending_tasks_warn` = 10 ([Tool])<br>`top_n` = 15 ([Tool] Maximum rows in an evidence table) |
 | Required input | (cluster_health.json) |
 | Source files | cluster_health.json / cluster_pending_tasks.json |
+| References | [8.19 · cluster pending](https://www.elastic.co/guide/en/elasticsearch/reference/8.19/cluster-pending.html)<br>[9.x · Get the pending cluster tasks](https://www.elastic.co/docs/api/elasticsearch/v9/operation/operation-cluster-pending-tasks) |
 
 **Decision logic**
 
@@ -139,6 +150,7 @@ Master pending tasks. Count >= pending_tasks_crit or longest wait >= max_task_wa
 | Thresholds | `dedicated_master_data_nodes` = 10 ([Tool] Field guideline: data node count from which dedicated masters are expected) |
 | Required input | (nodes.json) |
 | Source files | nodes.json |
+| References | [8.19 · modules node](https://www.elastic.co/guide/en/elasticsearch/reference/8.19/modules-node.html)<br>[8.19 · modules discovery quorums](https://www.elastic.co/guide/en/elasticsearch/reference/8.19/modules-discovery-quorums.html)<br>[9.x · Node settings](https://www.elastic.co/docs/reference/elasticsearch/configuration-reference/node-settings)<br>[9.x · Quorum-based decision making](https://www.elastic.co/docs/deploy-manage/distributed-architecture/discovery-cluster-formation/modules-discovery-quorums) |
 
 **Decision logic**
 
@@ -157,6 +169,7 @@ master); 2 → Warning (losing one node loses quorum; official guidance: with 2 
 | Thresholds | `eol_major_below` = 8 ([Tool] Majors below this trigger an old-version warning) |
 | Required input | (nodes.json) |
 | Source files | nodes.json / version.json |
+| References | [8.19 · cluster nodes info](https://www.elastic.co/guide/en/elasticsearch/reference/8.19/cluster-nodes-info.html)<br>[8.19 · rolling upgrades](https://www.elastic.co/guide/en/elasticsearch/reference/8.19/rolling-upgrades.html)<br>[8.19 · setup upgrade](https://www.elastic.co/guide/en/elasticsearch/reference/8.19/setup-upgrade.html)<br>[9.x · Get node information](https://www.elastic.co/docs/api/elasticsearch/v9/operation/operation-nodes-info)<br>[9.x · Upgrade Elasticsearch](https://www.elastic.co/docs/deploy-manage/upgrade/deployment-or-cluster/elasticsearch)<br>[9.x · Versioning and availability](https://www.elastic.co/docs/get-started/versioning-availability) |
 
 **Decision logic**
 
@@ -172,6 +185,7 @@ More than 1 ES version across nodes → Warning (CLU-008). Major version < eol_m
 | Possible severities | Warning, Info |
 | Required input | (cluster_settings.json) |
 | Source files | cluster_settings.json |
+| References | [8.19 · cluster update settings](https://www.elastic.co/guide/en/elasticsearch/reference/8.19/cluster-update-settings.html)<br>[8.19 · index management settings](https://www.elastic.co/guide/en/elasticsearch/reference/8.19/index-management-settings.html)<br>[9.x · Update the cluster settings](https://www.elastic.co/docs/api/elasticsearch/v9/operation/operation-cluster-put-settings)<br>[9.x · Edit Elastic Stack settings](https://www.elastic.co/docs/deploy-manage/deploy/elastic-cloud/edit-stack-settings)<br>[9.x · Index management settings](https://www.elastic.co/docs/reference/elasticsearch/configuration-reference/index-management-settings) |
 
 **Decision logic**
 
@@ -188,7 +202,7 @@ value then). allocation.enable != all → Critical, rebalance.enable != all → 
 | Thresholds | `max_shards_per_node_crit_pct` = 95 ([Tool] Usage against cluster.max_shards_per_node that becomes Critical)<br>`max_shards_per_node_headroom_pct_warn` = 80 ([Tool] Usage against cluster.max_shards_per_node) |
 | Required input | (cluster_settings.json) and (cluster_health.json) and (nodes.json) |
 | Source files | cluster_health.json / cluster_settings.json |
-| References | [Shard sizing guide](https://www.elastic.co/docs/deploy-manage/production-guidance/optimize-performance/size-shards) |
+| References | [8.19 · misc cluster settings](https://www.elastic.co/guide/en/elasticsearch/reference/8.19/misc-cluster-settings.html)<br>[8.19 · size your shards](https://www.elastic.co/guide/en/elasticsearch/reference/8.19/size-your-shards.html)<br>[9.x · Miscellaneous cluster settings](https://www.elastic.co/docs/reference/elasticsearch/configuration-reference/miscellaneous-cluster-settings)<br>[9.x · Shard sizing guide](https://www.elastic.co/docs/deploy-manage/production-guidance/optimize-performance/size-shards) |
 
 **Decision logic**
 
@@ -210,6 +224,7 @@ closed indices) / (cluster.max_shards_per_node x non-frozen data nodes). Closed 
 | Thresholds | `top_n` = 15 ([Tool] Maximum rows in an evidence table) |
 | Required input | (dangling_indices.json) |
 | Source files | dangling_indices.json |
+| References | [8.19 · dangling indices list](https://www.elastic.co/guide/en/elasticsearch/reference/8.19/dangling-indices-list.html)<br>[9.x · Get the dangling indices](https://www.elastic.co/docs/api/elasticsearch/v9/operation/operation-dangling-indices-list-dangling-indices) |
 
 **Decision logic**
 
@@ -225,6 +240,7 @@ Warning if there is 1 or more dangling index.
 | Thresholds | `long_running_task_ms_high` = 3,600,000 ([Tool] 1 hour: long task becomes a Warning)<br>`long_running_task_ms_warn` = 300,000 ([Tool] 5 minutes)<br>`monitoring_task_ms_info` = 86,400,000 ([Tool] 24 hours: monitoring/internal tasks are reported only past this)<br>`top_n` = 15 ([Tool] Maximum rows in an evidence table) |
 | Required input | (tasks.json) |
 | Source files | tasks.json |
+| References | [8.19 · tasks](https://www.elastic.co/guide/en/elasticsearch/reference/8.19/tasks.html)<br>[9.x · Get all tasks](https://www.elastic.co/docs/api/elasticsearch/v9/operation/operation-tasks-list) |
 
 **Decision logic**
 
@@ -245,6 +261,7 @@ write task holds resources and blocks follow-up work. One row per action with th
 | Possible severities | Warning |
 | Required input | (nodes.json) and (cluster_settings.json) |
 | Source files | cluster_settings.json / nodes.json / nodes.json |
+| References | [8.19 · modules cluster](https://www.elastic.co/guide/en/elasticsearch/reference/8.19/modules-cluster.html)<br>[9.x · Cluster-level shard allocation and routing settings](https://www.elastic.co/docs/reference/elasticsearch/configuration-reference/cluster-level-shard-allocation-routing-settings) |
 
 **Decision logic**
 
@@ -263,6 +280,7 @@ settings or in any node's elasticsearch.yml → Warning (CLU-019).
 | Thresholds | `top_n` = 15 ([Tool] Maximum rows in an evidence table) |
 | Required input | (recovery.json) |
 | Source files | recovery.json |
+| References | [8.19 · recovery](https://www.elastic.co/guide/en/elasticsearch/reference/8.19/recovery.html)<br>[9.x · Index recovery settings](https://www.elastic.co/docs/reference/elasticsearch/configuration-reference/index-recovery-settings) |
 
 **Decision logic**
 
@@ -280,6 +298,7 @@ Info if recovery.json has any shard with stage != DONE.
 | Possible severities | Info, OK |
 | Required input | (cluster_settings.json) |
 | Source files | cluster_settings.json |
+| References | [8.19 · cluster update settings](https://www.elastic.co/guide/en/elasticsearch/reference/8.19/cluster-update-settings.html)<br>[9.x · Update the cluster settings](https://www.elastic.co/docs/api/elasticsearch/v9/operation/operation-cluster-put-settings) |
 
 **Decision logic**
 
@@ -300,6 +319,7 @@ No changes → OK.
 | Thresholds | `top_n` = 15 ([Tool] Maximum rows in an evidence table) |
 | Required input | (cluster_settings.json) and (nodes.json) |
 | Source files | nodes.json / cluster_settings.json |
+| References | [8.19 · cluster update settings](https://www.elastic.co/guide/en/elasticsearch/reference/8.19/cluster-update-settings.html)<br>[9.x · Update the cluster settings](https://www.elastic.co/docs/api/elasticsearch/v9/operation/operation-cluster-put-settings) |
 
 **Decision logic**
 
@@ -317,6 +337,7 @@ and the yml value is ignored (Info). This tells you when editing the yml has no 
 | Possible severities | Info |
 | Required input | (nodes.json) |
 | Source files | nodes.json |
+| References | [8.19 · cluster nodes info](https://www.elastic.co/guide/en/elasticsearch/reference/8.19/cluster-nodes-info.html)<br>[9.x · Get node information](https://www.elastic.co/docs/api/elasticsearch/v9/operation/operation-nodes-info) |
 
 **Decision logic**
 
@@ -338,6 +359,7 @@ A static setting needs a yml edit and a restart on every target node.
 | Thresholds | `top_n` = 15 ([Tool] Maximum rows in an evidence table) |
 | Required input | (nodes.json) |
 | Source files | nodes.json |
+| References | [8.19 · cluster nodes info](https://www.elastic.co/guide/en/elasticsearch/reference/8.19/cluster-nodes-info.html)<br>[9.x · Get node information](https://www.elastic.co/docs/api/elasticsearch/v9/operation/operation-nodes-info) |
 
 **Decision logic**
 
@@ -357,6 +379,7 @@ such as node.processors differ between tiers by design. A setting missing on som
 | Possible severities | Info |
 | Required input | (settings.json) |
 | Source files | settings.json |
+| References | [8.19 · indices get settings](https://www.elastic.co/guide/en/elasticsearch/reference/8.19/indices-get-settings.html)<br>[9.x · Get index settings](https://www.elastic.co/docs/api/elasticsearch/v9/operation/operation-indices-get-settings) |
 
 **Decision logic**
 
@@ -380,7 +403,7 @@ Severity is the highest risk among the change directions (Warning at most, setti
 | Thresholds | `heap_used_pct_crit` = 85 ([Official] JVM memory pressure to act on (high JVM memory pressure guide))<br>`heap_used_pct_warn` = 75 ([Official] JVM memory pressure (old gen used / max) shown red on Elastic Cloud) |
 | Required input | (nodes_stats.json) |
 | Source files | nodes_stats.json |
-| References | [JVM settings (heap size)](https://www.elastic.co/docs/reference/elasticsearch/jvm-settings) |
+| References | [8.19 · cluster nodes stats](https://www.elastic.co/guide/en/elasticsearch/reference/8.19/cluster-nodes-stats.html)<br>[8.19 · jvm options](https://www.elastic.co/guide/en/elasticsearch/reference/8.19/jvm-options.html)<br>[9.x · Get node statistics](https://www.elastic.co/docs/api/elasticsearch/v9/operation/operation-nodes-stats)<br>[9.x · JVM settings (heap size)](https://www.elastic.co/docs/reference/elasticsearch/jvm-settings) |
 
 **Decision logic**
 
@@ -400,7 +423,7 @@ young generation garbage, so it is only shown; it is used for the rating only wh
 | Thresholds | `heap_max_bytes_crit` = 30GiB ([Official] Compressed oops boundary can be as high as about 30GB (used when the JVM flag is missing))<br>`heap_oops_safe_bytes` = 26GiB ([Official] 26GB is safe on most systems (used when the JVM flag is missing))<br>`heap_vs_ram_pct_warn` = 50 ([Official] Heap <= 50% of total memory)<br>`heap_vs_ram_tolerance_pct` = 2 ([Tool] Tolerance for rounding and adjusted_total error) |
 | Required input | (nodes.json) and (nodes_stats.json) |
 | Source files | nodes.json / nodes.json / nodes_stats.json |
-| References | [JVM settings (heap size)](https://www.elastic.co/docs/reference/elasticsearch/jvm-settings) |
+| References | [8.19 · jvm options](https://www.elastic.co/guide/en/elasticsearch/reference/8.19/jvm-options.html)<br>[9.x · JVM settings](https://www.elastic.co/docs/reference/elasticsearch/jvm-settings) |
 
 **Decision logic**
 
@@ -423,6 +446,7 @@ role is master the line is 60% (ES automatic heap sizing gives such nodes 60% of
 | Thresholds | `old_gc_per_hour_crit` = 30 ([Tool] Old GC count per hour)<br>`old_gc_per_hour_warn` = 6 ([Tool] Old GC count per hour)<br>`old_gc_time_ratio_crit` = 0.05 ([Tool] Cumulative old GC time / uptime)<br>`old_gc_time_ratio_warn` = 0.02 ([Tool] Cumulative old GC time / uptime)<br>`young_gc_time_ratio_warn` = 0.05 ([Tool] Cumulative young GC time / uptime) |
 | Required input | (nodes_stats.json) |
 | Source files | nodes_stats.json |
+| References | [8.19 · cluster nodes stats](https://www.elastic.co/guide/en/elasticsearch/reference/8.19/cluster-nodes-stats.html)<br>[9.x · Get node statistics](https://www.elastic.co/docs/api/elasticsearch/v9/operation/operation-nodes-stats) |
 
 **Decision logic**
 
@@ -434,15 +458,16 @@ old share = old collection_time / uptime, old GC per hour = old count / uptime (
 | --- | --- |
 | Function | `nodes.r_os` |
 | Findings | OS-001 High CPU load / OS-002 Swap enabled / OS-003 Container CPU throttling occurred / OS-004 High file descriptor usage / OS-005 bootstrap.memory_lock not applied / OS-006 Recently restarted nodes / OS-007 Most nodes restarted recently |
-| Evidence basis | Official / Tool threshold |
+| Evidence basis | Official / Reported fact / Tool threshold |
 | Possible severities | Critical, Warning, Info |
 | Thresholds | `cgroup_throttle_ratio_crit` = 0.05 ([Tool] throttled / elapsed periods)<br>`cgroup_throttle_ratio_warn` = 0.01 ([Tool] throttled / elapsed periods)<br>`fd_used_pct_warn` = 70 ([Tool] Open files / maximum (official minimum limit is 65,535))<br>`load_host_cpu_pct_max` = 50 ([Tool] Container nodes below this CPU percentage are not rated on load average (it is the host's))<br>`load_per_cpu_crit` = 1.5 ([Tool] load15 / CPU cores)<br>`load_per_cpu_warn` = 1.0 ([Tool] load15 / CPU cores)<br>`restart_share_warn` = 0.5 ([Tool] Share of nodes restarted within uptime_short_hours)<br>`uptime_short_hours` = 6 ([Tool] Treats the node as recently restarted) |
 | Required input | (nodes_stats.json) |
 | Source files | nodes.json / nodes_stats.json |
+| References | [8.19 · cluster nodes stats](https://www.elastic.co/guide/en/elasticsearch/reference/8.19/cluster-nodes-stats.html)<br>[9.x · Get node statistics](https://www.elastic.co/docs/api/elasticsearch/v9/operation/operation-nodes-stats)<br>[9.x · Edit Elastic Stack settings](https://www.elastic.co/docs/deploy-manage/deploy/elastic-cloud/edit-stack-settings)<br>[9.x · Cloud performance metrics](https://www.elastic.co/docs/troubleshoot/monitoring/performance) |
 
 **Decision logic**
 
-load15 / available_processors >= load_per_cpu_crit → Critical, >= warn → Warning (OS-001, nodes in both ranges are listed). A container node (Elastic Cloud / ECE / ECK, or a cgroup CPU quota or memory limit) with cpu% below load_host_cpu_pct_max is not rated: inside a container the load average can be the host's, so it is listed as Info. On Linux the load average also counts processes waiting on disk, so high load with low CPU often points to storage. swap_total > 0 and mlockall is not true → Warning (OS-002). cgroup throttled / elapsed_periods >= cgroup_throttle_ratio_crit with cpu% >= load_host_cpu_pct_max at collection → Critical, otherwise >= warn → Warning (OS-003; the counters are cumulative since the container started). open_fd / max_fd >= fd_used_pct_warn → Warning (OS-004). mlockall=false and no swap → Info (OS-005). uptime < uptime_short_hours → Warning (OS-006). restart_share_warn or more of the nodes restarted within uptime_short_hours → Warning (OS-007): cumulative counters (GC, rejections, cache, latency averages) then cover only a short window.
+load15 / available_processors >= load_per_cpu_crit → Critical, >= warn → Warning (OS-001, nodes in both ranges are listed). A container node (Elastic Cloud / ECE / ECK, or a cgroup CPU quota or memory limit) with cpu% below load_host_cpu_pct_max is not rated: inside a container the load average can be the host's, so it is listed as Info. On Linux the load average also counts processes waiting on disk, so high load with low CPU often points to storage. swap_total > 0 and mlockall is not true → Warning, Info on managed ECH/ECE hosts (OS-002). cgroup throttled / elapsed_periods >= cgroup_throttle_ratio_crit with cpu% >= load_host_cpu_pct_max at collection → Critical, otherwise >= warn → Warning (OS-003; the counters are cumulative since the container started). open_fd / max_fd >= fd_used_pct_warn → Warning (OS-004). mlockall=false and no swap → Info (OS-005). uptime < uptime_short_hours → Warning (OS-006). restart_share_warn or more of the nodes restarted within uptime_short_hours → Warning (OS-007): cumulative counters (GC, rejections, cache, latency averages) then cover only a short window.
 
 ### DISK-001, DISK-002, DISK-003, DISK-004, DISK-005: Disk flood stage exceeded
 
@@ -455,7 +480,7 @@ load15 / available_processors >= load_per_cpu_crit → Critical, >= warn → War
 | Thresholds | `disk_imbalance_pct_warn` = 15 ([Tool] Disk usage spread between nodes (percentage points))<br>`disk_low_margin_pct` = 10 ([Tool] Percentage points left before the effective low watermark) |
 | Required input | (nodes_stats.json) |
 | Source files | nodes_stats.json |
-| References | [Disk-based shard allocation (watermarks)](https://www.elastic.co/docs/reference/elasticsearch/configuration-reference/cluster-level-shard-allocation-routing-settings) |
+| References | [8.19 · modules cluster](https://www.elastic.co/guide/en/elasticsearch/reference/8.19/modules-cluster.html)<br>[9.x · Cluster-level shard allocation and routing settings](https://www.elastic.co/docs/reference/elasticsearch/configuration-reference/cluster-level-shard-allocation-routing-settings) |
 
 **Decision logic**
 
@@ -472,7 +497,7 @@ Data node usage = 1 - available / total. Against the effective watermarks (max_h
 | Thresholds | `rejected_crit` = 1,000 ([Tool] Total cumulative rejections)<br>`top_n` = 15 ([Tool] Maximum rows in an evidence table) |
 | Required input | (nodes_stats.json) |
 | Source files | nodes_stats.json |
-| References | [Thread pools and rejections](https://www.elastic.co/docs/reference/elasticsearch/configuration-reference/thread-pool-settings) |
+| References | [8.19 · modules threadpool](https://www.elastic.co/guide/en/elasticsearch/reference/8.19/modules-threadpool.html)<br>[9.x · Thread pool settings](https://www.elastic.co/docs/reference/elasticsearch/configuration-reference/thread-pool-settings) |
 
 **Decision logic**
 
@@ -489,6 +514,7 @@ Cumulative rejected count across all thread pools. Sum > 0 → Warning; sum >= r
 | Thresholds | `breaker_tripped_warn` = 1 ([Tool] Breaker trip count (1 = any history))<br>`breaker_used_pct_warn` = 70 (Circuit breaker estimated size / limit (%) that counts as high usage (request, fielddata, in_flight_requests and others))<br>`heap_used_pct_crit` = 85 ([Official] JVM memory pressure to act on (high JVM memory pressure guide)) |
 | Required input | (nodes_stats.json) |
 | Source files | nodes_stats.json |
+| References | [8.19 · circuit breaker](https://www.elastic.co/guide/en/elasticsearch/reference/8.19/circuit-breaker.html)<br>[9.x · Circuit breaker settings](https://www.elastic.co/docs/reference/elasticsearch/configuration-reference/circuit-breaker-settings) |
 
 **Decision logic**
 
@@ -509,6 +535,7 @@ that node's JVM memory pressure is at heap_used_pct_crit or above.
 | Possible severities | Warning |
 | Required input | (nodes_stats.json) |
 | Source files | nodes_stats.json |
+| References | [8.19 · index modules indexing pressure](https://www.elastic.co/guide/en/elasticsearch/reference/8.19/index-modules-indexing-pressure.html)<br>[9.x · Indexing pressure settings](https://www.elastic.co/docs/reference/elasticsearch/index-settings/pressure) |
 
 **Decision logic**
 
@@ -528,6 +555,7 @@ A value of -1 means the node could not report the counter (mixed versions during
 | Thresholds | `fielddata_heap_pct_warn` = 10 ([Tool] fielddata / heap)<br>`top_n` = 15 ([Tool] Maximum rows in an evidence table) |
 | Required input | (nodes_stats.json) |
 | Source files | fielddata.json / nodes_stats.json |
+| References | [8.19 · modules fielddata](https://www.elastic.co/guide/en/elasticsearch/reference/8.19/modules-fielddata.html)<br>[9.x · Field data cache settings](https://www.elastic.co/docs/reference/elasticsearch/configuration-reference/field-data-cache-settings) |
 
 **Decision logic**
 
@@ -543,6 +571,7 @@ Node fielddata memory / heap_max >= fielddata_heap_pct_warn → Warning (FD-001)
 | Thresholds | `ingest_fail_ratio_warn` = 0.01 ([Tool] Failed / processed documents of a pipeline)<br>`ingest_failed_warn` = 1 ([Tool])<br>`top_n` = 15 ([Tool] Maximum rows in an evidence table) |
 | Required input | (nodes_stats.json) |
 | Source files | nodes_stats.json |
+| References | [8.19 · cluster nodes stats](https://www.elastic.co/guide/en/elasticsearch/reference/8.19/cluster-nodes-stats.html)<br>[9.x · Get node statistics](https://www.elastic.co/docs/api/elasticsearch/v9/operation/operation-nodes-stats) |
 
 **Decision logic**
 
@@ -564,6 +593,7 @@ failures (documents that failed before any pipeline ran, such as an unparsable s
 | Possible severities | Warning, Info |
 | Required input | (nodes.json) and (nodes_stats.json) |
 | Source files | nodes.json / nodes.json / nodes_stats.json |
+| References | [8.19 · cluster nodes info](https://www.elastic.co/guide/en/elasticsearch/reference/8.19/cluster-nodes-info.html)<br>[9.x · Get node information](https://www.elastic.co/docs/api/elasticsearch/v9/operation/operation-nodes-info) |
 
 **Decision logic**
 
@@ -581,6 +611,7 @@ Different specs across tiers are normal design, so differences between tiers are
 | Possible severities | Warning, Info |
 | Thresholds | `flush_avg_ms_info` = 800 ([Tool] Field baseline: average flush time per flush)<br>`flush_avg_ms_warn` = 1,200 ([Tool] Field baseline)<br>`merge_avg_ms_info` = 20,000 ([Tool] Field baseline: average merge time per merge)<br>`merge_avg_ms_warn` = 40,000 ([Tool] Field baseline)<br>`refresh_avg_ms_info` = 40 ([Tool] Field baseline: average refresh time per refresh)<br>`refresh_avg_ms_warn` = 70 ([Tool] Field baseline)<br>`write_latency_min_ops` = 100 ([Tool] Minimum flushes/refreshes/merges before a node average is rated)<br>`write_node_index_share_min` = 0.1 ([Tool] A node indexes if its index_total is this share of the busiest node) |
 | Source files | nodes_stats.json (indices.flush / refresh / merges) |
+| References | [8.19 · cluster nodes stats](https://www.elastic.co/guide/en/elasticsearch/reference/8.19/cluster-nodes-stats.html)<br>[9.x · Get node statistics](https://www.elastic.co/docs/api/elasticsearch/v9/operation/operation-nodes-stats) |
 
 **Decision logic**
 
@@ -607,6 +638,7 @@ read them with IDX-005 (merge throttling) and IDX-014 (indexing throttled).
 | Thresholds | `search_io_cpu_pct_max` = 50 ([Tool] Busy search pool with node CPU below this suggests threads waiting)<br>`search_pool_busy_share` = 0.8 ([Tool] Active search threads / pool size counted as busy) |
 | Required input | (nodes.json) and (nodes_stats.json) |
 | Source files | nodes.json / nodes_stats.json |
+| References | [8.19 · cluster nodes stats](https://www.elastic.co/guide/en/elasticsearch/reference/8.19/cluster-nodes-stats.html)<br>[9.x · Get node statistics](https://www.elastic.co/docs/api/elasticsearch/v9/operation/operation-nodes-stats) |
 
 **Decision logic**
 
@@ -630,7 +662,7 @@ are also queued. This is a single moment, so read it with hot threads (RT-001) a
 | Thresholds | `shards_per_gb_heap_crit` = 30 ([Tool] Versions before 8.3 only)<br>`shards_per_gb_heap_warn` = 20 ([Official] 20 shards per 1GB of heap (versions before 8.3 only)) |
 | Required input | (indices.json or shards.json or cat_shards.txt) and (nodes.json) |
 | Source files | indices.json / nodes_stats.json |
-| References | [Shard sizing guide](https://www.elastic.co/docs/deploy-manage/production-guidance/optimize-performance/size-shards) |
+| References | [8.19 · size your shards](https://www.elastic.co/guide/en/elasticsearch/reference/8.19/size-your-shards.html)<br>[9.x · Size your Elasticsearch shards](https://www.elastic.co/docs/deploy-manage/production-guidance/optimize-performance/size-shards) |
 
 **Decision logic**
 
@@ -638,7 +670,7 @@ Shard density per node.
 
 '20 shards per 1GB of heap' is the official guideline for versions before 8.3. From 8.3 the heap overhead per shard dropped sharply
 (Elastic blog), and the docs replaced the guideline during 8.3.x with the 'field mapper heap estimate (SHD-010)' and cluster.max_shards_per_node (CLU-015).
-So on 8.3 or later (or when the version is unknown) it is not rated and only the current numbers are shown. Dedicated frozen
+So on 8.3 or later it is not rated and only the current numbers are shown. Dedicated frozen
 nodes are never rated: they hold partial mounts under their own limit (cluster.max_shards_per_node.frozen).
 
 ### SHD-006: Uneven shard count across nodes in the same tier
@@ -651,6 +683,7 @@ nodes are never rated: they hold partial mounts under their own limit (cluster.m
 | Thresholds | `shard_balance_min_diff` = 10 (Minimum difference in shard count between nodes of the same tier before the spread is reported (SHD-006)) |
 | Required input | (indices.json or shards.json or cat_shards.txt) |
 | Source files | indices.json / nodes.json |
+| References | [8.19 · modules cluster](https://www.elastic.co/guide/en/elasticsearch/reference/8.19/modules-cluster.html)<br>[9.x · Cluster-level shard allocation and routing settings](https://www.elastic.co/docs/reference/elasticsearch/configuration-reference/cluster-level-shard-allocation-routing-settings) |
 
 **Decision logic**
 
@@ -671,6 +704,7 @@ to spread the node work evenly, so the spread is reported but not rated as a pro
 | Thresholds | `top_n` = 15 ([Tool] Maximum rows in an evidence table) |
 | Required input | (data_stream.json) |
 | Source files | commercial/data_stream.json |
+| References | [8.19 · indices get data stream](https://www.elastic.co/guide/en/elasticsearch/reference/8.19/indices-get-data-stream.html)<br>[9.x · Get data streams](https://www.elastic.co/docs/api/elasticsearch/v9/operation/operation-indices-get-data-stream) |
 
 **Decision logic**
 
@@ -685,6 +719,7 @@ data stream status RED → Critical, YELLOW → Warning.
 | Possible severities | Warning, Info |
 | Required input | (indices_stats.json) |
 | Source files | indices_stats.json |
+| References | [8.19 · indices stats](https://www.elastic.co/guide/en/elasticsearch/reference/8.19/indices-stats.html)<br>[9.x · Get index statistics](https://www.elastic.co/docs/api/elasticsearch/v9/operation/operation-indices-stats) |
 
 **Decision logic**
 
@@ -705,7 +740,7 @@ on its own is normal and only shown.
 | Thresholds | `docs_rollover_overshoot_pct` = 5 ([Tool] Allowed overshoot of a rolled-over shard past 200M docs (ILM checks every poll_interval))<br>`shard_size_gb_crit` = 200 ([Tool] Upper bound based on recovery time)<br>`shard_size_gb_warn` = 50 ([Official] Shards of 10-50GB)<br>`top_n` = 15 ([Tool] Maximum rows in an evidence table) |
 | Required input | (indices.json or shards.json or cat_shards.txt) |
 | Source files | indices.json |
-| References | [Shard sizing guide](https://www.elastic.co/docs/deploy-manage/production-guidance/optimize-performance/size-shards) |
+| References | [8.19 · size your shards](https://www.elastic.co/guide/en/elasticsearch/reference/8.19/size-your-shards.html)<br>[9.x · Size your Elasticsearch shards](https://www.elastic.co/docs/deploy-manage/production-guidance/optimize-performance/size-shards) |
 
 **Decision logic**
 
@@ -723,14 +758,14 @@ indices.lifecycle.poll_interval, so shards end a little above 50GB by design.
 | Thresholds | `small_shard_count_warn` = 50 ([Tool])<br>`small_shard_mb` = 1,024 ([Tool] Small shard threshold)<br>`small_shard_ratio_warn` = 0.5 ([Tool])<br>`top_n` = 15 ([Tool] Maximum rows in an evidence table) |
 | Required input | (indices.json or shards.json or cat_shards.txt) |
 | Source files | indices.json |
-| References | [Shard sizing guide](https://www.elastic.co/docs/deploy-manage/production-guidance/optimize-performance/size-shards) |
+| References | [8.19 · size your shards](https://www.elastic.co/guide/en/elasticsearch/reference/8.19/size-your-shards.html)<br>[8.19 · index modules](https://www.elastic.co/guide/en/elasticsearch/reference/8.19/index-modules.html)<br>[9.x · Size your Elasticsearch shards](https://www.elastic.co/docs/deploy-manage/production-guidance/optimize-performance/size-shards)<br>[9.x · General index settings](https://www.elastic.co/docs/reference/elasticsearch/index-settings/index-modules) |
 
 **Decision logic**
 
 Warning if user-index primaries with store < small_shard_mb number at least small_shard_count_warn, and small primaries make up at least small_shard_ratio_warn of all primaries. System indices do not count toward the shard-count condition because users cannot tune them.
 Current write indices (data streams, failure stores, rollover aliases) are small because they are still being filled, so they are
 not counted as small. Unassigned primaries (no store size) are skipped. The evidence groups the small user primaries by data stream
-(or by index outside data streams), with how many are searchable snapshot mounts, which cannot be shrunk or force-merged.
+(or by index outside data streams), with how many are searchable snapshot mounts, which cannot be shrunk or force-merged. Lookup primaries are excluded from the user count and sizing ratio. Raw counts are preserved.
 
 ### IDX-001: Indices with 0 replicas
 
@@ -742,12 +777,13 @@ not counted as small. Unassigned primaries (no store size) are skipped. The evid
 | Thresholds | `top_n` = 15 ([Tool] Maximum rows in an evidence table) |
 | Required input | (settings.json) and (indices_stats.json) |
 | Source files | settings.json / indices_stats.json |
+| References | [8.19 · index modules](https://www.elastic.co/guide/en/elasticsearch/reference/8.19/index-modules.html)<br>[9.x · General index settings](https://www.elastic.co/docs/reference/elasticsearch/index-settings/index-modules) |
 
 **Decision logic**
 
 User indices with number_of_replicas=0, no auto_expand_replicas (or 0-0), and not a searchable snapshot index → Warning.
 
-With a single data node a replica cannot be allocated anywhere, so 0 replicas is the only green setting: Info there.
+With a single data node a replica cannot be allocated anywhere, so 0 replicas is the only green setting: Info there. Include lookup mode in the availability review and show its count separately.
 
 ### IDX-002: Replica count exceeds the number of data nodes
 
@@ -759,6 +795,7 @@ With a single data node a replica cannot be allocated anywhere, so 0 replicas is
 | Thresholds | `top_n` = 15 ([Tool] Maximum rows in an evidence table) |
 | Required input | (settings.json) and (nodes.json) |
 | Source files | settings.json |
+| References | [8.19 · index modules](https://www.elastic.co/guide/en/elasticsearch/reference/8.19/index-modules.html)<br>[9.x · General index settings](https://www.elastic.co/docs/reference/elasticsearch/index-settings/index-modules) |
 
 **Decision logic**
 
@@ -774,6 +811,7 @@ number_of_replicas > (number of data nodes - 1) → Warning (replicas stay unass
 | Thresholds | `deleted_docs_ratio_warn` = 0.25 ([Tool])<br>`top_n` = 15 ([Tool] Maximum rows in an evidence table) |
 | Required input | (indices_stats.json) |
 | Source files | indices_stats.json |
+| References | [8.19 · indices stats](https://www.elastic.co/guide/en/elasticsearch/reference/8.19/indices-stats.html)<br>[9.x · Get index statistics](https://www.elastic.co/docs/api/elasticsearch/v9/operation/operation-indices-stats) |
 
 **Decision logic**
 
@@ -789,6 +827,7 @@ For indices with primary store >= 1GB, deleted / (docs + deleted) >= deleted_doc
 | Thresholds | `segments_per_shard_warn` = 50 ([Tool])<br>`top_n` = 15 ([Tool] Maximum rows in an evidence table) |
 | Required input | (indices_stats.json) and (indices.json or shards.json or cat_shards.txt) |
 | Source files | indices_stats.json |
+| References | [8.19 · indices stats](https://www.elastic.co/guide/en/elasticsearch/reference/8.19/indices-stats.html)<br>[9.x · Get index statistics](https://www.elastic.co/docs/api/elasticsearch/v9/operation/operation-indices-stats) |
 
 **Decision logic**
 
@@ -809,6 +848,7 @@ about 150 segments by design. For those indices the line is the larger of segmen
 | Thresholds | `merge_throttle_ratio_warn` = 0.05 ([Tool])<br>`top_n` = 15 ([Tool] Maximum rows in an evidence table) |
 | Required input | (indices_stats.json) |
 | Source files | indices_stats.json |
+| References | [8.19 · indices stats](https://www.elastic.co/guide/en/elasticsearch/reference/8.19/indices-stats.html)<br>[9.x · Get index statistics](https://www.elastic.co/docs/api/elasticsearch/v9/operation/operation-indices-stats) |
 
 **Decision logic**
 
@@ -830,6 +870,7 @@ behind → Warning.
 | Thresholds | `index_latency_ms_crit` = 200 ([Tool] Average indexing time per document)<br>`index_latency_ms_warn` = 50 ([Tool] Average indexing time per document)<br>`min_query_total_for_latency` = 100 ([Tool] Indices with too few samples are not rated)<br>`search_latency_ms_crit` = 1,000 ([Tool] Average query latency per index)<br>`search_latency_ms_warn` = 200 ([Tool] Average query latency per index)<br>`top_n` = 15 ([Tool] Maximum rows in an evidence table) |
 | Required input | (indices_stats.json) |
 | Source files | indices_stats.json |
+| References | [8.19 · indices stats](https://www.elastic.co/guide/en/elasticsearch/reference/8.19/indices-stats.html)<br>[9.x · Get index statistics](https://www.elastic.co/docs/api/elasticsearch/v9/operation/operation-indices-stats) |
 
 **Decision logic**
 
@@ -845,6 +886,7 @@ For indices with query_total >= min_query_total_for_latency, average query-phase
 | Thresholds | `query_failure_pct_warn` = 1 ([Tool] Query failures / queries (%) of a user index that counts as a problem (IDX-006))<br>`top_n` = 15 ([Tool] Maximum rows in an evidence table) |
 | Required input | (indices_stats.json) |
 | Source files | indices_stats.json |
+| References | [8.19 · indices stats](https://www.elastic.co/guide/en/elasticsearch/reference/8.19/indices-stats.html)<br>[9.x · Get index statistics](https://www.elastic.co/docs/api/elasticsearch/v9/operation/operation-indices-stats) |
 
 **Decision logic**
 
@@ -871,7 +913,7 @@ percent of its queries (and at least 10); otherwise Info. Rows are sorted so tho
 | Thresholds | `top_n` = 15 ([Tool] Maximum rows in an evidence table) |
 | Required input | (settings.json) |
 | Source files | cluster_stats.json / settings.json |
-| References | [Preventing mapping explosion](https://www.elastic.co/docs/manage-data/data-store/mapping) |
+| References | [8.19 · mapping settings limit](https://www.elastic.co/guide/en/elasticsearch/reference/8.19/mapping-settings-limit.html)<br>[8.19 · mapping](https://www.elastic.co/guide/en/elasticsearch/reference/8.19/mapping.html)<br>[9.x · Mapping limit settings](https://www.elastic.co/docs/reference/elasticsearch/index-settings/mapping-limit)<br>[9.x · Preventing mapping explosion](https://www.elastic.co/docs/manage-data/data-store/mapping) |
 
 **Decision logic**
 
@@ -890,7 +932,7 @@ snapshot mounts are skipped (read-only). Total field count in cluster_stats > 10
 | Thresholds | `heavy_index_docs` = 10,000,000 ([Tool] Threshold for a heavily indexed index)<br>`top_n` = 15 ([Tool] Maximum rows in an evidence table) |
 | Required input | (settings.json) and (indices_stats.json) |
 | Source files | settings.json / indices_stats.json |
-| References | [Index modules (refresh_interval, search idle)](https://www.elastic.co/docs/reference/elasticsearch/index-settings/index-modules) |
+| References | [8.19 · index modules](https://www.elastic.co/guide/en/elasticsearch/reference/8.19/index-modules.html)<br>[9.x · General index settings](https://www.elastic.co/docs/reference/elasticsearch/index-settings/index-modules) |
 
 **Decision logic**
 
@@ -911,6 +953,7 @@ so 'not set' does not mean 'refresh every second'. Therefore only indices that e
 | Thresholds | `top_n` = 15 ([Tool] Maximum rows in an evidence table) |
 | Required input | (settings.json) |
 | Source files | settings.json / alias.json / settings.json / commercial/data_stream.json / alias.json |
+| References | [8.19 · index modules blocks](https://www.elastic.co/guide/en/elasticsearch/reference/8.19/index-modules-blocks.html)<br>[9.x · Index blocks](https://www.elastic.co/docs/reference/elasticsearch/index-settings/index-block) |
 
 **Decision logic**
 
@@ -936,6 +979,7 @@ intentional archiving.
 | Thresholds | `top_n` = 15 ([Tool] Maximum rows in an evidence table) |
 | Required input | (settings.json) and (nodes.json) |
 | Source files | settings.json / nodes.json |
+| References | [8.19 · data tiers](https://www.elastic.co/guide/en/elasticsearch/reference/8.19/data-tiers.html)<br>[9.x · Elasticsearch data tiers: hot, warm, cold, and frozen storage explained](https://www.elastic.co/docs/manage-data/lifecycle/data-tiers) |
 
 **Decision logic**
 
@@ -951,7 +995,7 @@ frozen included (DataTier in the Elasticsearch source).
 | Possible severities | Warning, Info |
 | Required input | (cluster_stats.json) |
 | Source files | cluster_stats.json |
-| References | [Shard sizing guide](https://www.elastic.co/docs/deploy-manage/production-guidance/optimize-performance/size-shards) |
+| References | [8.19 · size your shards](https://www.elastic.co/guide/en/elasticsearch/reference/8.19/size-your-shards.html)<br>[9.x · Size your Elasticsearch shards](https://www.elastic.co/docs/deploy-manage/production-guidance/optimize-performance/size-shards) |
 
 **Decision logic**
 
@@ -968,6 +1012,7 @@ Partially mounted (frozen) shards report a store size of 0, so they are taken ou
 | Possible severities | Warning |
 | Thresholds | `top_n` = 15 ([Tool] Maximum rows in an evidence table)<br>`write_shard_skew_min` = 3 ([Tool] Minimum difference in write-target shards before it is reported)<br>`write_shard_skew_warn` = 0.5 ([Tool] (max - min) / average of write-target shards per node in a tier) |
 | Source files | indices.json / commercial/data_stream.json / alias.json / indices_stats.json |
+| References | [8.19 · cat shards](https://www.elastic.co/guide/en/elasticsearch/reference/8.19/cat-shards.html)<br>[9.x · Get shard information](https://www.elastic.co/docs/api/elasticsearch/v9/operation/operation-cat-shards) |
 
 **Decision logic**
 
@@ -987,7 +1032,7 @@ this one compares only shards that take writes, which is where indexing load lan
 | Possible severities | Warning, Info |
 | Thresholds | `top_n` = 15 ([Tool] Maximum rows in an evidence table) |
 | Source files | indices_stats.json |
-| References | [Merge settings](https://www.elastic.co/docs/reference/elasticsearch/index-settings/merge) |
+| References | [8.19 · indices stats](https://www.elastic.co/guide/en/elasticsearch/reference/8.19/indices-stats.html)<br>[8.19 · index modules merge](https://www.elastic.co/guide/en/elasticsearch/reference/8.19/index-modules-merge.html)<br>[9.x · Get index statistics](https://www.elastic.co/docs/api/elasticsearch/v9/operation/operation-indices-stats)<br>[9.x · Merge settings](https://www.elastic.co/docs/reference/elasticsearch/index-settings/merge) |
 
 **Decision logic**
 
@@ -1006,7 +1051,7 @@ indices_stats indexing.is_throttled = true at collection time → Warning. Only 
 | Possible severities | Warning |
 | Thresholds | `top_n` = 15 ([Tool] Maximum rows in an evidence table)<br>`translog_flush_threshold_default` = 10gb ([Official] index.translog.flush_threshold_size default (8.8+))<br>`translog_flush_threshold_legacy` = 512mb ([Official] Default before 8.8) |
 | Source files | indices_stats.json / settings.json |
-| References | [Translog settings](https://www.elastic.co/docs/reference/elasticsearch/index-settings/translog) |
+| References | [8.19 · index modules translog](https://www.elastic.co/guide/en/elasticsearch/reference/8.19/index-modules-translog.html)<br>[9.x · Translog settings](https://www.elastic.co/docs/reference/elasticsearch/index-settings/translog) |
 
 **Decision logic**
 
@@ -1030,7 +1075,7 @@ keeping up, and recovery of those shards will replay that much.
 | Thresholds | `oversharding_excess_ratio_warn` = 0.1 ([Tool] Share of all shards)<br>`oversharding_excess_warn` = 20 ([Tool] Total number of shards that could be removed)<br>`oversharding_floor_shard_gb` = 10 ([Official] Recommended lower bound per shard, 10GB)<br>`oversharding_target_shard_gb` = 50 ([Official] Recommended upper bound per shard, 50GB (used for the recommended primary count))<br>`top_n` = 15 ([Tool] Maximum rows in an evidence table) |
 | Required input | (indices_stats.json) and (indices.json or shards.json or cat_shards.txt) |
 | Source files | indices_stats.json / indices.json / settings.json / indices_stats.json / settings.json |
-| References | [Size your shards](https://www.elastic.co/docs/deploy-manage/production-guidance/optimize-performance/size-shards) |
+| References | [8.19 · size your shards](https://www.elastic.co/guide/en/elasticsearch/reference/8.19/size-your-shards.html)<br>[9.x · Size your Elasticsearch shards](https://www.elastic.co/docs/deploy-manage/production-guidance/optimize-performance/size-shards) |
 
 **Decision logic**
 
@@ -1045,7 +1090,7 @@ under oversharding_target_shard_gb (official upper bound 50GB). Excess shards = 
 Excess shard total >= oversharding_excess_warn or share of all shards >= oversharding_excess_ratio_warn → Warning;
 any other indices in scope → Info.
 
-### OVS-002: Too many rollovers in data streams (small backing indices piling up)
+### OVS-002: Data streams with small backing shards
 
 | Item | Details |
 | --- | --- |
@@ -1055,21 +1100,11 @@ any other indices in scope → Info.
 | Thresholds | `ds_min_backing_indices` = 5 ([Tool] Minimum backing index count for the data stream rating)<br>`ds_small_backing_shard_gb` = 1 ([Tool] Median backing shard size threshold)<br>`top_n` = 15 ([Tool] Maximum rows in an evidence table) |
 | Required input | (data_stream.json) and (indices_stats.json) |
 | Source files | commercial/data_stream.json / indices_stats.json |
-| References | [Size your shards](https://www.elastic.co/docs/deploy-manage/production-guidance/optimize-performance/size-shards) |
+| References | [8.19 · size your shards](https://www.elastic.co/guide/en/elasticsearch/reference/8.19/size-your-shards.html)<br>[9.x · Size your Elasticsearch shards](https://www.elastic.co/docs/deploy-manage/production-guidance/optimize-performance/size-shards) |
 
 **Decision logic**
 
-Checks whether a data stream rolls over too often and small backing indices pile up.
-
-Excluding the write index and partial (frozen) mounted backing indices (whose size is the cache size), if there are
-ds_min_backing_indices or more backing indices and the median size per primary shard is
-below ds_small_backing_shard_gb, the data stream is listed. When its ILM rollover has no size or document condition
-(max_primary_shard_size, max_size, max_docs, max_primary_shard_docs) the cause is rollover on age alone → Warning. When such a
-condition exists (the built-in logs@lifecycle and metrics@lifecycle policies, and data stream lifecycle, roll over at 50GB per
-primary shard) the stream simply receives little data → Info, and the advice is a longer max_age or fewer data streams. A stream
-whose next generation is managed by data stream lifecycle is judged by the lifecycle; when the policy or its rollover action is
-not in the bundle, or the stream has neither ILM nor lifecycle, the cause is shown as unknown or no automatic rollover (Info).
-Data streams Elasticsearch manages for itself (ilm-history-*) are skipped.
+Skip the write index, partial mounts and internal streams. At least ds_min_backing_indices measured backing indices with median primary size below ds_small_backing_shard_gb give Info. ILM max_age without a size or document maximum gives Warning. Use next_generation_managed_by to identify data stream lifecycle. The actual trigger cannot be inferred from shard size.
 
 ### OVS-003: User shard size distribution
 
@@ -1081,7 +1116,7 @@ Data streams Elasticsearch manages for itself (ilm-history-*) are skipped.
 | Thresholds | `oversharding_min_data_gb` = 100 ([Tool] Small clusters are not rated on distribution)<br>`oversharding_min_shards` = 20 ([Tool] Minimum sample size for the distribution rating)<br>`oversharding_small_share_warn` = 0.8 ([Tool] Share of shards under 10GB) |
 | Required input | (indices.json or shards.json or cat_shards.txt) |
 | Source files | indices.json |
-| References | [Size your shards](https://www.elastic.co/docs/deploy-manage/production-guidance/optimize-performance/size-shards) |
+| References | [8.19 · size your shards](https://www.elastic.co/guide/en/elasticsearch/reference/8.19/size-your-shards.html)<br>[8.19 · index modules](https://www.elastic.co/guide/en/elasticsearch/reference/8.19/index-modules.html)<br>[9.x · Size your Elasticsearch shards](https://www.elastic.co/docs/deploy-manage/production-guidance/optimize-performance/size-shards)<br>[9.x · General index settings](https://www.elastic.co/docs/reference/elasticsearch/index-settings/index-modules) |
 
 **Decision logic**
 
@@ -1090,7 +1125,7 @@ Reports the size distribution of user index primary shards (<1GB / 1-10GB / 10-5
 If user primaries with data (at least 1 document; partially mounted indices, whose size is the cache size, and write indices
 excluded; fully mounted searchable snapshots count) number oversharding_min_shards or more,
 the share under 10GB is >= oversharding_small_share_warn, and the total user data is at least oversharding_min_data_gb,
-it is a Warning for a 'cluster-wide oversharding trend'. If the conditions are not met, only the distribution is shown as Info.
+it is a Warning for a 'cluster-wide oversharding trend'. If the conditions are not met, only the distribution is shown as Info. Exclude lookup mode from this size distribution.
 
 ## Official guidance baselines (settings, shards, performance, disk, vectors)
 
@@ -1104,7 +1139,7 @@ it is a Warning for a 'cluster-wide oversharding trend'. If the conditions are n
 | Thresholds | `top_n` = 15 ([Tool] Maximum rows in an evidence table) |
 | Required input | (settings.json) |
 | Source files | settings.json |
-| References | [Index modules (index.max_result_window)](https://www.elastic.co/docs/reference/elasticsearch/index-settings/index-modules)<br>[Paginate search results](https://www.elastic.co/docs/reference/elasticsearch/rest-apis/paginate-search-results) |
+| References | [8.19 · index modules](https://www.elastic.co/guide/en/elasticsearch/reference/8.19/index-modules.html)<br>[8.19 · paginate search results](https://www.elastic.co/guide/en/elasticsearch/reference/8.19/paginate-search-results.html)<br>[9.x · General index settings](https://www.elastic.co/docs/reference/elasticsearch/index-settings/index-modules)<br>[9.x · Paginate search results](https://www.elastic.co/docs/reference/elasticsearch/rest-apis/paginate-search-results) |
 
 **Decision logic**
 
@@ -1121,7 +1156,7 @@ Whether max_result_window has been raised (user indices).
 | Thresholds | `avg_doc_bytes_warn` = 1MiB ([Tool] Average document size of 1MB)<br>`top_n` = 15 ([Tool] Maximum rows in an evidence table) |
 | Required input | (nodes.json) and (indices_stats.json) |
 | Source files | indices_stats.json / nodes.json |
-| References | [General recommendations](https://www.elastic.co/docs/deploy-manage/production-guidance/general-recommendations) |
+| References | [8.19 · modules network](https://www.elastic.co/guide/en/elasticsearch/reference/8.19/modules-network.html)<br>[8.19 · general recommendations](https://www.elastic.co/guide/en/elasticsearch/reference/8.19/general-recommendations.html)<br>[9.x · Networking settings](https://www.elastic.co/docs/reference/elasticsearch/configuration-reference/networking-settings)<br>[9.x · Production guidance](https://www.elastic.co/docs/deploy-manage/production-guidance) |
 
 **Decision logic**
 
@@ -1136,7 +1171,7 @@ Whether http.max_content_length has been raised, and the average document size.
 | Possible severities | Warning |
 | Required input | (cluster_health.json) |
 | Source files | cluster_health.json |
-| References | [Important settings configuration](https://www.elastic.co/docs/deploy-manage/deploy/self-managed/important-settings-configuration) |
+| References | [8.19 · important settings](https://www.elastic.co/guide/en/elasticsearch/reference/8.19/important-settings.html)<br>[9.x · Important Elasticsearch settings](https://www.elastic.co/docs/deploy-manage/deploy/self-managed/important-settings-configuration) |
 
 **Decision logic**
 
@@ -1152,7 +1187,7 @@ Warning if cluster.name is the default 'elasticsearch'. Info if ECH/ECE/ECK is d
 | Possible severities | Warning |
 | Required input | (nodes.json) |
 | Source files | nodes.json |
-| References | [Important settings configuration](https://www.elastic.co/docs/deploy-manage/deploy/self-managed/important-settings-configuration) |
+| References | [8.19 · important settings](https://www.elastic.co/guide/en/elasticsearch/reference/8.19/important-settings.html)<br>[9.x · Important Elasticsearch settings](https://www.elastic.co/docs/deploy-manage/deploy/self-managed/important-settings-configuration) |
 
 **Decision logic**
 
@@ -1173,7 +1208,7 @@ $ES_HOME/data, and zip (Windows) paths are compared without regard to separators
 | Possible severities | Warning |
 | Required input | (nodes.json) |
 | Source files | nodes.json / nodes.json (transport_address) |
-| References | [Important settings configuration](https://www.elastic.co/docs/deploy-manage/deploy/self-managed/important-settings-configuration)<br>[Bootstrap checks](https://www.elastic.co/docs/deploy-manage/deploy/self-managed/bootstrap-checks) |
+| References | [8.19 · important settings](https://www.elastic.co/guide/en/elasticsearch/reference/8.19/important-settings.html)<br>[8.19 · bootstrap checks](https://www.elastic.co/guide/en/elasticsearch/reference/8.19/bootstrap-checks.html)<br>[9.x · Important Elasticsearch settings](https://www.elastic.co/docs/deploy-manage/deploy/self-managed/important-settings-configuration)<br>[9.x · Bootstrap checks](https://www.elastic.co/docs/deploy-manage/deploy/self-managed/bootstrap-checks) |
 
 **Decision logic**
 
@@ -1192,7 +1227,7 @@ mode (context.dev_mode: transport bound only to loopback, or discovery.type=sing
 | Possible severities | Warning, Info |
 | Required input | (nodes.json) |
 | Source files | nodes.json (jvm.input_arguments) |
-| References | [Important settings configuration](https://www.elastic.co/docs/deploy-manage/deploy/self-managed/important-settings-configuration) |
+| References | [8.19 · important settings](https://www.elastic.co/guide/en/elasticsearch/reference/8.19/important-settings.html)<br>[9.x · Important Elasticsearch settings](https://www.elastic.co/docs/deploy-manage/deploy/self-managed/important-settings-configuration) |
 
 **Decision logic**
 
@@ -1209,7 +1244,7 @@ Based on jvm.input_arguments. No HeapDumpOnOutOfMemoryError → Warning (CFG-007
 | Thresholds | `docs_per_shard_crit` = 1,500,000,000 ([Tool] Alert when approaching the Lucene limit (2,147,483,519))<br>`docs_per_shard_warn` = 200,000,000 ([Official] Fewer than 200 million documents per shard recommended)<br>`docs_rollover_overshoot_pct` = 5 ([Tool] Allowed overshoot of a rolled-over shard past 200M docs (ILM checks every poll_interval))<br>`top_n` = 15 ([Tool] Maximum rows in an evidence table) |
 | Required input | (indices.json or shards.json or cat_shards.txt) and (indices_stats.json) |
 | Source files | indices.json / indices.json / commercial/ilm_explain.json |
-| References | [Size your shards](https://www.elastic.co/docs/deploy-manage/production-guidance/optimize-performance/size-shards)<br>[Rollover (ILM): max_primary_shard_docs](https://www.elastic.co/docs/reference/elasticsearch/index-lifecycle-actions/ilm-rollover)<br>[ILM settings: indices.lifecycle.poll_interval](https://www.elastic.co/docs/reference/elasticsearch/configuration-reference/index-lifecycle-management-settings) |
+| References | [8.19 · size your shards](https://www.elastic.co/guide/en/elasticsearch/reference/8.19/size-your-shards.html)<br>[8.19 · ilm rollover](https://www.elastic.co/guide/en/elasticsearch/reference/8.19/ilm-rollover.html)<br>[8.19 · ilm settings](https://www.elastic.co/guide/en/elasticsearch/reference/8.19/ilm-settings.html)<br>[9.x · Size your Elasticsearch shards](https://www.elastic.co/docs/deploy-manage/production-guidance/optimize-performance/size-shards)<br>[9.x · Rollover (ILM): max_primary_shard_docs](https://www.elastic.co/docs/reference/elasticsearch/index-lifecycle-actions/ilm-rollover)<br>[9.x · ILM settings: indices.lifecycle.poll_interval](https://www.elastic.co/docs/reference/elasticsearch/configuration-reference/index-lifecycle-management-settings) |
 
 **Decision logic**
 
@@ -1237,7 +1272,7 @@ rolled-over indices also keep SHD-008.
 | Thresholds | `ds_min_backing_indices` = 5 ([Tool] Minimum backing index count for the data stream rating)<br>`ilm_implicit_max_shard_docs` = 200,000,000 ([Official] Rollover always runs at 200M docs per shard; higher values have no effect)<br>`logsdb_rows_max` = 100 ([Tool] Maximum indices listed in the logsdb shard size table)<br>`logsdb_shard_gb_high` = 30 ([Tool] Upper end of the logsdb shard range (official upper bound is 50GB))<br>`logsdb_shard_gb_low` = 10 ([Official] Lower end of the 10-50GB shard range)<br>`shard_size_gb_warn` = 50 ([Official] Shards of 10-50GB) |
 | Required input | (indices.json or shards.json or cat_shards.txt) and (settings.json or data_stream.json) |
 | Source files | indices.json / settings.json / commercial/data_stream.json / indices.json / settings.json / commercial/data_stream.json / commercial/ilm_policies.json |
-| References | [Rollover (ILM): max_primary_shard_docs](https://www.elastic.co/docs/reference/elasticsearch/index-lifecycle-actions/ilm-rollover)<br>[Configure a logs data stream](https://www.elastic.co/docs/manage-data/data-store/data-streams/logs-data-stream-configure)<br>[Index sorting settings](https://www.elastic.co/docs/reference/elasticsearch/index-settings/sorting)<br>[Force merge API](https://www.elastic.co/docs/api/doc/elasticsearch/operation/operation-indices-forcemerge)<br>[Size your shards](https://www.elastic.co/docs/deploy-manage/production-guidance/optimize-performance/size-shards) |
+| References | [8.19 · size your shards](https://www.elastic.co/guide/en/elasticsearch/reference/8.19/size-your-shards.html)<br>[8.19 · ilm rollover](https://www.elastic.co/guide/en/elasticsearch/reference/8.19/ilm-rollover.html)<br>[8.19 · data streams](https://www.elastic.co/guide/en/elasticsearch/reference/8.19/data-streams.html)<br>[8.19 · index modules index sorting](https://www.elastic.co/guide/en/elasticsearch/reference/8.19/index-modules-index-sorting.html)<br>[8.19 · indices forcemerge](https://www.elastic.co/guide/en/elasticsearch/reference/8.19/indices-forcemerge.html)<br>[9.x · Size your Elasticsearch shards](https://www.elastic.co/docs/deploy-manage/production-guidance/optimize-performance/size-shards)<br>[9.x · Rollover (ILM): max_primary_shard_docs](https://www.elastic.co/docs/reference/elasticsearch/index-lifecycle-actions/ilm-rollover)<br>[9.x · Configure a logs data stream](https://www.elastic.co/docs/manage-data/data-store/data-streams/logs-data-stream-configure)<br>[9.x · Index sorting settings](https://www.elastic.co/docs/reference/elasticsearch/index-settings/sorting)<br>[9.x · Force merge API](https://www.elastic.co/docs/api/elasticsearch/v9/operation/operation-indices-forcemerge) |
 
 **Decision logic**
 
@@ -1268,7 +1303,7 @@ The rollover condition shown is an estimate (the most common one per data stream
 | Thresholds | `top_n` = 15 ([Tool] Maximum rows in an evidence table) |
 | Required input | (data_stream.json) |
 | Source files | commercial/data_stream.json / settings.json |
-| References | [Logs data streams](https://www.elastic.co/docs/manage-data/data-store/data-streams/logs-data-stream)<br>[Configure a logs data stream](https://www.elastic.co/docs/manage-data/data-store/data-streams/logs-data-stream-configure) |
+| References | [8.19 · logs data stream](https://www.elastic.co/guide/en/elasticsearch/reference/8.19/logs-data-stream.html)<br>[8.19 · data streams](https://www.elastic.co/guide/en/elasticsearch/reference/8.19/data-streams.html)<br>[9.x · Logs data streams](https://www.elastic.co/docs/manage-data/data-store/data-streams/logs-data-stream)<br>[9.x · Configure a logs data stream](https://www.elastic.co/docs/manage-data/data-store/data-streams/logs-data-stream-configure) |
 
 **Decision logic**
 
@@ -1278,7 +1313,7 @@ Official: from 9.0, logsdb is set automatically on new logs-*-* data streams. Da
 upgrade from 8.x, including integration and APM streams, are not switched. Data streams set to time_series, or to the
 columnar or logsdb_columnar modes added in 9.5, are skipped, and so are bundles without settings.json and data_stream.json index_mode, where the mode cannot be determined.
 The switch is cluster.logsdb.enabled: it defaults to false when logs data existed before 9.0 (logsdb.prior_logs_usage),
-and while it is false even new logs-*-* indices stay standard. Its value is shown when the bundle reports it.
+and while it is false even new logs-*-* indices stay standard. Its value is shown when the bundle reports it. vectordb_columnar is excluded as well.
 
 ### SHD-009: Too many indices for the master node heap
 
@@ -1290,7 +1325,7 @@ and while it is false even new logs-*-* indices stay standard. Its value is show
 | Thresholds | `indices_per_gb_master_heap` = 3,000 ([Official] 3000 indices per 1GB of master heap) |
 | Required input | (nodes.json) and (cluster_stats.json) |
 | Source files | cluster_stats.json / nodes.json |
-| References | [Size your shards](https://www.elastic.co/docs/deploy-manage/production-guidance/optimize-performance/size-shards) |
+| References | [8.19 · size your shards](https://www.elastic.co/guide/en/elasticsearch/reference/8.19/size-your-shards.html)<br>[9.x · Size your Elasticsearch shards](https://www.elastic.co/docs/deploy-manage/production-guidance/optimize-performance/size-shards) |
 
 **Decision logic**
 
@@ -1307,7 +1342,7 @@ master and the docs say they may need less heap. Over 80% of the capacity → Wa
 | Thresholds | `heap_baseline_bytes` = 512MiB ([Official] Extra 0.5GB margin in the field mapper estimate)<br>`mapping_heap_pct_warn` = 50 ([Tool] Estimated mapping overhead / heap) |
 | Required input | (nodes_stats.json) and (cluster_stats.json) |
 | Source files | cluster_stats.json / nodes_stats.json |
-| References | [Size your shards](https://www.elastic.co/docs/deploy-manage/production-guidance/optimize-performance/size-shards) |
+| References | [8.19 · size your shards](https://www.elastic.co/guide/en/elasticsearch/reference/8.19/size-your-shards.html)<br>[9.x · Size your Elasticsearch shards](https://www.elastic.co/docs/deploy-manage/production-guidance/optimize-performance/size-shards) |
 
 **Decision logic**
 
@@ -1326,14 +1361,14 @@ The official check is that the estimate fits in the heap: estimate >= heap_max �
 | Thresholds | `empty_index_count_warn` = 5 ([Tool])<br>`top_n` = 15 ([Tool] Maximum rows in an evidence table) |
 | Required input | (indices_stats.json) |
 | Source files | indices_stats.json |
-| References | [Size your shards](https://www.elastic.co/docs/deploy-manage/production-guidance/optimize-performance/size-shards) |
+| References | [8.19 · size your shards](https://www.elastic.co/guide/en/elasticsearch/reference/8.19/size-your-shards.html)<br>[8.19 · index modules](https://www.elastic.co/guide/en/elasticsearch/reference/8.19/index-modules.html)<br>[9.x · Size your Elasticsearch shards](https://www.elastic.co/docs/deploy-manage/production-guidance/optimize-performance/size-shards)<br>[9.x · General index settings](https://www.elastic.co/docs/reference/elasticsearch/index-settings/index-modules) |
 
 **Decision logic**
 
 Number of user indices with docs.count=0 >= empty_index_count_warn → Warning.
 
 Current write targets (data stream write index, alias write index) are excluded, because they may be empty right after a rollover.
-Searchable snapshot mounts are excluded too: they take no writes and are removed by ILM.
+Searchable snapshot mounts are excluded too: they take no writes and are removed by ILM. Exclude lookup mode. Do not infer deletion eligibility from a zero count.
 
 ### SHD-012: total_shards_per_node not set on heavily indexed indices
 
@@ -1345,7 +1380,7 @@ Searchable snapshot mounts are excluded too: they take no writes and are removed
 | Thresholds | `heavy_index_docs` = 10,000,000 ([Tool] Threshold for a heavily indexed index)<br>`top_n` = 15 ([Tool] Maximum rows in an evidence table) |
 | Required input | (settings.json) and (indices_stats.json) |
 | Source files | settings.json / indices_stats.json |
-| References | [Size your shards](https://www.elastic.co/docs/deploy-manage/production-guidance/optimize-performance/size-shards) |
+| References | [8.19 · allocation total shards](https://www.elastic.co/guide/en/elasticsearch/reference/8.19/allocation-total-shards.html)<br>[8.19 · size your shards](https://www.elastic.co/guide/en/elasticsearch/reference/8.19/size-your-shards.html)<br>[9.x · Total shards per node](https://www.elastic.co/docs/reference/elasticsearch/index-settings/total-shards-per-node)<br>[9.x · Size your shards](https://www.elastic.co/docs/deploy-manage/production-guidance/optimize-performance/size-shards) |
 
 **Decision logic**
 
@@ -1367,7 +1402,7 @@ document count is taken from the primaries (the total includes replica operation
 | Thresholds | `index_buffer_per_shard_warn` = 32MiB ([Tool] Per write-target shard (official upper bound is 512MB)) |
 | Required input | (nodes.json) and (indices.json or shards.json or cat_shards.txt) |
 | Source files | nodes.json / commercial/data_stream.json / indices.json |
-| References | [Tune for indexing speed](https://www.elastic.co/docs/deploy-manage/production-guidance/optimize-performance/indexing-speed) |
+| References | [8.19 · indexing buffer](https://www.elastic.co/guide/en/elasticsearch/reference/8.19/indexing-buffer.html)<br>[8.19 · tune for indexing speed](https://www.elastic.co/guide/en/elasticsearch/reference/8.19/tune-for-indexing-speed.html)<br>[9.x · Indexing buffer settings](https://www.elastic.co/docs/reference/elasticsearch/configuration-reference/indexing-buffer-settings)<br>[9.x · Tune for indexing speed](https://www.elastic.co/docs/deploy-manage/production-guidance/optimize-performance/indexing-speed) |
 
 **Decision logic**
 
@@ -1392,7 +1427,7 @@ total_indexing_buffer_in_bytes the readable value), so the numeric one is used.
 | Thresholds | `open_contexts_warn` = 100 ([Tool]) |
 | Required input | (nodes_stats.json) |
 | Source files | nodes_stats.json |
-| References | [Tune for search speed](https://www.elastic.co/docs/deploy-manage/production-guidance/optimize-performance/search-speed) |
+| References | [8.19 · cluster nodes stats](https://www.elastic.co/guide/en/elasticsearch/reference/8.19/cluster-nodes-stats.html)<br>[8.19 · tune for search speed](https://www.elastic.co/guide/en/elasticsearch/reference/8.19/tune-for-search-speed.html)<br>[9.x · Get node statistics](https://www.elastic.co/docs/api/elasticsearch/v9/operation/operation-nodes-stats)<br>[9.x · Tune for search speed](https://www.elastic.co/docs/deploy-manage/production-guidance/optimize-performance/search-speed) |
 
 **Decision logic**
 
@@ -1407,7 +1442,7 @@ Node search.open_contexts >= open_contexts_warn → Warning.
 | Possible severities | Info |
 | Required input | (cluster_settings.json) |
 | Source files | cluster_settings.json |
-| References | [Tune for search speed](https://www.elastic.co/docs/deploy-manage/production-guidance/optimize-performance/search-speed) |
+| References | [8.19 · search settings](https://www.elastic.co/guide/en/elasticsearch/reference/8.19/search-settings.html)<br>[8.19 · tune for search speed](https://www.elastic.co/guide/en/elasticsearch/reference/8.19/tune-for-search-speed.html)<br>[9.x · Search settings](https://www.elastic.co/docs/reference/elasticsearch/configuration-reference/search-settings)<br>[9.x · Tune for search speed](https://www.elastic.co/docs/deploy-manage/production-guidance/optimize-performance/search-speed) |
 
 **Decision logic**
 
@@ -1423,7 +1458,7 @@ Info if search.default_search_timeout is not set or is -1 (unlimited; 0 is an im
 | Thresholds | `search_heavy_query_total` = 100,000 ([Tool] Threshold for a search-heavy index)<br>`top_n` = 15 ([Tool] Maximum rows in an evidence table) |
 | Required input | (settings.json) and (indices_stats.json) and (indices.json or shards.json or cat_shards.txt) |
 | Source files | settings.json / indices_stats.json |
-| References | [Tune for search speed](https://www.elastic.co/docs/deploy-manage/production-guidance/optimize-performance/search-speed) |
+| References | [8.19 · indices stats](https://www.elastic.co/guide/en/elasticsearch/reference/8.19/indices-stats.html)<br>[8.19 · tune for search speed](https://www.elastic.co/guide/en/elasticsearch/reference/8.19/tune-for-search-speed.html)<br>[9.x · Get index statistics](https://www.elastic.co/docs/api/elasticsearch/v9/operation/operation-indices-stats)<br>[9.x · Tune for search speed](https://www.elastic.co/docs/deploy-manage/production-guidance/optimize-performance/search-speed) |
 
 **Decision logic**
 
@@ -1442,13 +1477,13 @@ Searchable snapshot mounts are skipped (0 replicas by design).
 | Thresholds | `preload_index_count_warn` = 5 ([Tool])<br>`top_n` = 15 ([Tool] Maximum rows in an evidence table) |
 | Required input | (settings.json) |
 | Source files | settings.json |
-| References | [Tune for search speed](https://www.elastic.co/docs/deploy-manage/production-guidance/optimize-performance/search-speed)<br>[Tune approximate kNN search](https://www.elastic.co/docs/deploy-manage/production-guidance/optimize-performance/approximate-knn-search) |
+| References | [8.19 · index modules store](https://www.elastic.co/guide/en/elasticsearch/reference/8.19/index-modules-store.html)<br>[8.19 · tune for search speed](https://www.elastic.co/guide/en/elasticsearch/reference/8.19/tune-for-search-speed.html)<br>[8.19 · knn search](https://www.elastic.co/guide/en/elasticsearch/reference/8.19/knn-search.html)<br>[9.x · Index store settings](https://www.elastic.co/docs/reference/elasticsearch/index-settings/store)<br>[9.x · Tune for search speed](https://www.elastic.co/docs/deploy-manage/production-guidance/optimize-performance/search-speed)<br>[9.x · Tune approximate kNN search](https://www.elastic.co/docs/deploy-manage/production-guidance/optimize-performance/approximate-knn-search) |
 
 **Decision logic**
 
 Info if any index has index.store.preload set; Warning if the count is > preload_index_count_warn.
 
-vectordb_document indices (9.5) get index.store.preload for their vector files automatically, so that exact value is not listed.
+vectordb_document and vectordb_columnar indices get index.store.preload for their vector files automatically, so that exact value is not listed.
 
 ### PERF-009: Data path on a network filesystem
 
@@ -1459,7 +1494,7 @@ vectordb_document indices (9.5) get index.store.preload for their vector files a
 | Possible severities | Warning |
 | Required input | (nodes_stats.json) |
 | Source files | nodes_stats.json |
-| References | [Tune for indexing speed](https://www.elastic.co/docs/deploy-manage/production-guidance/optimize-performance/indexing-speed)<br>[Tune for search speed](https://www.elastic.co/docs/deploy-manage/production-guidance/optimize-performance/search-speed) |
+| References | [8.19 · index modules store](https://www.elastic.co/guide/en/elasticsearch/reference/8.19/index-modules-store.html)<br>[8.19 · tune for indexing speed](https://www.elastic.co/guide/en/elasticsearch/reference/8.19/tune-for-indexing-speed.html)<br>[8.19 · tune for search speed](https://www.elastic.co/guide/en/elasticsearch/reference/8.19/tune-for-search-speed.html)<br>[9.x · Index store settings](https://www.elastic.co/docs/reference/elasticsearch/index-settings/store)<br>[9.x · Tune for indexing speed](https://www.elastic.co/docs/deploy-manage/production-guidance/optimize-performance/indexing-speed)<br>[9.x · Tune for search speed](https://www.elastic.co/docs/deploy-manage/production-guidance/optimize-performance/search-speed) |
 
 **Decision logic**
 
@@ -1476,7 +1511,7 @@ gpfs / beegfs / 9p; local FUSE types such as fuseblk are not counted).
 | Thresholds | `codec_check_min_bytes` = 50GiB ([Tool])<br>`top_n` = 15 ([Tool] Maximum rows in an evidence table) |
 | Required input | (settings.json) and (indices_stats.json) |
 | Source files | settings.json / indices_stats.json |
-| References | [Tune for disk usage](https://www.elastic.co/docs/deploy-manage/production-guidance/optimize-performance/disk-usage) |
+| References | [8.19 · index modules](https://www.elastic.co/guide/en/elasticsearch/reference/8.19/index-modules.html)<br>[8.19 · tune for disk usage](https://www.elastic.co/guide/en/elasticsearch/reference/8.19/tune-for-disk-usage.html)<br>[9.x · General index settings](https://www.elastic.co/docs/reference/elasticsearch/index-settings/index-modules)<br>[9.x · Tune for disk usage](https://www.elastic.co/docs/deploy-manage/production-guidance/optimize-performance/disk-usage) |
 
 **Decision logic**
 
@@ -1485,7 +1520,7 @@ User indices with primary store >= codec_check_min_bytes and index.codec left at
 Index modes whose default codec is best_compression are excluded: logsdb, and the columnar and logsdb_columnar modes added in 9.5
 (official logsdb docs, and IndexMode in the Elasticsearch source). standard, time_series and vectordb_document indices default to
 the LZ4 codec. Searchable snapshot mounts are skipped (their settings come from the snapshot and cannot change), and so are
-indices without a stored _source (synthetic or time_series, where the codec mostly affects little stored data).
+indices without a stored _source (synthetic or time_series, where the codec mostly affects little stored data). vectordb_columnar also defaults to best_compression.
 
 ### DISK-007: Indices with _source disabled
 
@@ -1497,7 +1532,7 @@ indices without a stored _source (synthetic or time_series, where the codec most
 | Thresholds | `top_n` = 15 ([Tool] Maximum rows in an evidence table) |
 | Required input | (settings.json or mapping.json) |
 | Source files | mapping.json / settings.json / settings.json |
-| References | [Tune for disk usage](https://www.elastic.co/docs/deploy-manage/production-guidance/optimize-performance/disk-usage)<br>[_source field](https://www.elastic.co/docs/reference/elasticsearch/mapping-reference/mapping-source-field) |
+| References | [8.19 · mapping source field](https://www.elastic.co/guide/en/elasticsearch/reference/8.19/mapping-source-field.html)<br>[8.19 · tune for disk usage](https://www.elastic.co/guide/en/elasticsearch/reference/8.19/tune-for-disk-usage.html)<br>[9.x · _source field](https://www.elastic.co/docs/reference/elasticsearch/mapping-reference/mapping-source-field)<br>[9.x · Tune for disk usage](https://www.elastic.co/docs/deploy-manage/production-guidance/optimize-performance/disk-usage) |
 
 **Decision logic**
 
@@ -1509,7 +1544,7 @@ modes), are listed as Info: the returned _source is rebuilt, not the original. s
 When the setting is absent the index mode decides (from 8.17, IndexMode.defaultSourceMode in the source): logsdb, time_series and
 the 9.5 columnar modes default to synthetic. Without a license that allows synthetic source, ES writes mode: stored into the
 index settings, so an absent setting on those modes means synthetic. The older mapping form "_source": {"mode": "synthetic"} is
-counted too. System indices are skipped.
+counted too. System indices are skipped. vectordb_columnar also defaults to synthetic.
 
 ### MAP-003: Index templates without dynamic mapping control
 
@@ -1521,7 +1556,7 @@ counted too. System indices are skipped.
 | Thresholds | `top_n` = 15 ([Tool] Maximum rows in an evidence table) |
 | Required input | (index_templates.json) |
 | Source files | index_templates.json / component_templates.json |
-| References | [Tune for disk usage](https://www.elastic.co/docs/deploy-manage/production-guidance/optimize-performance/disk-usage)<br>[Size your shards](https://www.elastic.co/docs/deploy-manage/production-guidance/optimize-performance/size-shards) |
+| References | [8.19 · indices get template](https://www.elastic.co/guide/en/elasticsearch/reference/8.19/indices-get-template.html)<br>[8.19 · tune for disk usage](https://www.elastic.co/guide/en/elasticsearch/reference/8.19/tune-for-disk-usage.html)<br>[8.19 · size your shards](https://www.elastic.co/guide/en/elasticsearch/reference/8.19/size-your-shards.html)<br>[9.x · Get index templates](https://www.elastic.co/docs/api/elasticsearch/v9/operation/operation-indices-get-index-template)<br>[9.x · Tune for disk usage](https://www.elastic.co/docs/deploy-manage/production-guidance/optimize-performance/disk-usage)<br>[9.x · Size your shards](https://www.elastic.co/docs/deploy-manage/production-guidance/optimize-performance/size-shards) |
 
 **Decision logic**
 
@@ -1541,7 +1576,7 @@ A template is listed when dynamic is not set or is true and it has no dynamic_te
 | Thresholds | `top_n` = 15 ([Tool] Maximum rows in an evidence table)<br>`vector_vs_fscache_pct_warn` = 60 ([Tool] Resident vector size / (RAM - heap)) |
 | Required input | (indices_stats.json) and (nodes_stats.json) |
 | Source files | indices_stats.json / indices_stats.json / nodes_stats.json |
-| References | [Tune approximate kNN search](https://www.elastic.co/docs/deploy-manage/production-guidance/optimize-performance/approximate-knn-search) |
+| References | [8.19 · dense vector](https://www.elastic.co/guide/en/elasticsearch/reference/8.19/dense-vector.html)<br>[8.19 · knn search](https://www.elastic.co/guide/en/elasticsearch/reference/8.19/knn-search.html)<br>[9.x · Dense vector field type](https://www.elastic.co/docs/reference/elasticsearch/mapping-reference/dense-vector)<br>[9.x · Tune approximate kNN search](https://www.elastic.co/docs/deploy-manage/production-guidance/optimize-performance/approximate-knn-search) |
 
 **Decision logic**
 
@@ -1560,7 +1595,7 @@ below → Info. It is summed over those nodes and does not look at the per-node 
 | Thresholds | `top_n` = 15 ([Tool] Maximum rows in an evidence table)<br>`vector_dim_quantize_warn` = 384 ([Official] Quantization recommended for float vectors of 384 dimensions or more) |
 | Required input | (index_templates.json) |
 | Source files | index_templates.json / component_templates.json |
-| References | [Tune approximate kNN search](https://www.elastic.co/docs/deploy-manage/production-guidance/optimize-performance/approximate-knn-search) |
+| References | [8.19 · dense vector](https://www.elastic.co/guide/en/elasticsearch/reference/8.19/dense-vector.html)<br>[8.19 · knn search](https://www.elastic.co/guide/en/elasticsearch/reference/8.19/knn-search.html)<br>[9.x · Dense vector field type](https://www.elastic.co/docs/reference/elasticsearch/mapping-reference/dense-vector)<br>[9.x · Tune approximate kNN search](https://www.elastic.co/docs/deploy-manage/production-guidance/optimize-performance/approximate-knn-search) |
 
 **Decision logic**
 
@@ -1568,7 +1603,7 @@ Whether high-dimension float vectors are quantized (rated after merging componen
 
 From 8.14, a float dense_vector without index_options gets quantized HNSW by default (int8_hnsw; bbq_hnsw for 384 dimensions
 or more from 9.1; bbq_disk from 9.4 when the license allows it). float and bfloat16 vectors are rated; byte and bit vectors are
-not quantized and are not rated. An unknown version is treated as the latest.
+not quantized and are not rated. Withhold this check if the release is uncertain.
 So 'not set' is not treated as a problem on 8.14 or later; only an explicit non-quantized type (hnsw/flat) is rated (VEC-002).
 Fields with index: false (or no index parameter before 8.11, when dense_vector was not indexed by default) have no HNSW and are
 skipped, and VEC-002 is not rated below 8.12 where no quantized type exists.
@@ -1587,7 +1622,7 @@ time_series included) are skipped: the vectors are not stored in _source there.
 | Thresholds | `top_n` = 15 ([Tool] Maximum rows in an evidence table)<br>`vector_segments_per_shard_warn` = 20 ([Tool]) |
 | Required input | (indices_stats.json) and (indices.json or shards.json or cat_shards.txt) |
 | Source files | indices_stats.json / settings.json |
-| References | [Tune approximate kNN search](https://www.elastic.co/docs/deploy-manage/production-guidance/optimize-performance/approximate-knn-search) |
+| References | [8.19 · dense vector](https://www.elastic.co/guide/en/elasticsearch/reference/8.19/dense-vector.html)<br>[8.19 · knn search](https://www.elastic.co/guide/en/elasticsearch/reference/8.19/knn-search.html)<br>[9.x · Dense vector field type](https://www.elastic.co/docs/reference/elasticsearch/mapping-reference/dense-vector)<br>[9.x · Tune approximate kNN search](https://www.elastic.co/docs/deploy-manage/production-guidance/optimize-performance/approximate-knn-search) |
 
 **Decision logic**
 
@@ -1608,7 +1643,7 @@ raise it is given only when some listed index is below 10GB.
 | Thresholds | `load_host_cpu_pct_max` = 50 ([Tool] Container nodes below this CPU percentage are not rated on load average (it is the host's))<br>`load_per_cpu_warn` = 1.0 ([Tool] load15 / CPU cores)<br>`tier_cpu_pct_warn` = 75 ([Tool] CPU% at which a whole tier counts as saturated) |
 | Required input | (nodes_stats.json) and (nodes.json) |
 | Source files | nodes_stats.json |
-| References | [Troubleshooting hot spotting](https://www.elastic.co/docs/troubleshoot/elasticsearch/hotspotting) |
+| References | [8.19 · cluster nodes stats](https://www.elastic.co/guide/en/elasticsearch/reference/8.19/cluster-nodes-stats.html)<br>[9.x · Get node statistics](https://www.elastic.co/docs/api/elasticsearch/v9/operation/operation-nodes-stats)<br>[9.x · Troubleshooting hot spotting](https://www.elastic.co/docs/troubleshoot/elasticsearch/hotspotting) |
 
 **Decision logic**
 
@@ -1629,7 +1664,7 @@ The cgroup CPU throttling (OS-003) and the rejections of the write, write_coordi
 | Thresholds | `disk_imbalance_pct_warn` = 15 ([Tool] Disk usage spread between nodes (percentage points))<br>`hotspot_cpu_pct_floor` = 50 ([Tool])<br>`hotspot_cpu_pct_gap` = 40 ([Tool])<br>`hotspot_disk_pct_floor` = 50 ([Tool])<br>`hotspot_heap_pct_floor` = 70 ([Tool] Ignored if the maximum is below this)<br>`hotspot_heap_pct_gap` = 30 ([Tool] Heap spread between nodes (percentage points))<br>`node_compare_min_uptime_hours` = 24 ([Tool] Nodes up for less than this are left out of node-to-node comparisons) |
 | Required input | (nodes_stats.json) |
 | Source files | nodes_stats.json |
-| References | [Troubleshooting hot spotting](https://www.elastic.co/docs/troubleshoot/elasticsearch/hotspotting) |
+| References | [8.19 · cluster nodes stats](https://www.elastic.co/guide/en/elasticsearch/reference/8.19/cluster-nodes-stats.html)<br>[9.x · Get node statistics](https://www.elastic.co/docs/api/elasticsearch/v9/operation/operation-nodes-stats)<br>[9.x · Troubleshooting hot spotting](https://www.elastic.co/docs/troubleshoot/elasticsearch/hotspotting) |
 
 **Decision logic**
 
@@ -1654,7 +1689,7 @@ as well, and one bundle cannot show whether the skew persists.
 | Thresholds | `node_compare_min_uptime_hours` = 24 ([Tool] Nodes up for less than this are left out of node-to-node comparisons)<br>`workload_skew_min_per_sec` = 10 (Minimum average operations per second per node in a tier before the indexing skew is rated (DIF-009))<br>`workload_skew_ratio_warn` = 1.8 ([Tool] Busiest node / average) |
 | Required input | (nodes_stats.json) |
 | Source files | nodes_stats.json |
-| References | [Troubleshooting hot spotting](https://www.elastic.co/docs/troubleshoot/elasticsearch/hotspotting) |
+| References | [8.19 · cluster nodes stats](https://www.elastic.co/guide/en/elasticsearch/reference/8.19/cluster-nodes-stats.html)<br>[9.x · Get node statistics](https://www.elastic.co/docs/api/elasticsearch/v9/operation/operation-nodes-stats)<br>[9.x · Troubleshooting hot spotting](https://www.elastic.co/docs/troubleshoot/elasticsearch/hotspotting) |
 
 **Decision logic**
 
@@ -1675,7 +1710,7 @@ fewer than 10000 operations in total, or an average below workload_skew_min_per_
 | Thresholds | `undesired_shards_warn` = 1 ([Tool]) |
 | Required input | (allocation.json or cat_allocation.txt) |
 | Source files | allocation.json / internal_desired_balance.json / internal_desired_balance.json |
-| References | [Troubleshooting an unbalanced cluster](https://www.elastic.co/docs/troubleshoot/elasticsearch/troubleshooting-unbalanced-cluster)<br>[Size your shards](https://www.elastic.co/docs/deploy-manage/production-guidance/optimize-performance/size-shards) |
+| References | [8.19 · modules cluster](https://www.elastic.co/guide/en/elasticsearch/reference/8.19/modules-cluster.html)<br>[8.19 · size your shards](https://www.elastic.co/guide/en/elasticsearch/reference/8.19/size-your-shards.html)<br>[9.x · Cluster-level shard allocation and routing settings](https://www.elastic.co/docs/reference/elasticsearch/configuration-reference/cluster-level-shard-allocation-routing-settings)<br>[9.x · Troubleshooting an unbalanced cluster](https://www.elastic.co/docs/troubleshoot/elasticsearch/troubleshooting-unbalanced-cluster)<br>[9.x · Size your shards](https://www.elastic.co/docs/deploy-manage/production-guidance/optimize-performance/size-shards) |
 
 **Decision logic**
 
@@ -1693,7 +1728,7 @@ still running (internal desired balance stats computation_active=true) → Info 
 | Thresholds | `recovery_rate_low_bytes` = 40MiB ([Official] indices.recovery.max_bytes_per_sec at or below the 40mb default) |
 | Required input | (cluster_settings.json) |
 | Source files | cluster_settings.json / recovery.json |
-| References | [Recovery settings](https://www.elastic.co/docs/reference/elasticsearch/configuration-reference/index-recovery-settings) |
+| References | [8.19 · recovery](https://www.elastic.co/guide/en/elasticsearch/reference/8.19/recovery.html)<br>[9.x · Index recovery settings](https://www.elastic.co/docs/reference/elasticsearch/configuration-reference/index-recovery-settings) |
 
 **Decision logic**
 
@@ -1713,7 +1748,7 @@ default and some dedicated cold or frozen node has a memory-based default above 
 | Thresholds | `top_n` = 15 ([Tool] Maximum rows in an evidence table) |
 | Required input | (templates.json) and (index_templates.json) |
 | Source files | templates.json / index_templates.json |
-| References | [Templates](https://www.elastic.co/docs/manage-data/data-store/templates) |
+| References | [8.19 · indices get template](https://www.elastic.co/guide/en/elasticsearch/reference/8.19/indices-get-template.html)<br>[8.19 · index templates](https://www.elastic.co/guide/en/elasticsearch/reference/8.19/index-templates.html)<br>[9.x · Get index templates](https://www.elastic.co/docs/api/elasticsearch/v9/operation/operation-indices-get-index-template)<br>[9.x · Templates](https://www.elastic.co/docs/manage-data/data-store/templates) |
 
 **Decision logic**
 
@@ -1733,7 +1768,7 @@ Pattern overlap is decided by whether the two wildcard patterns can match a comm
 | Thresholds | `top_n` = 15 ([Tool] Maximum rows in an evidence table) |
 | Required input | (settings.json) |
 | Source files | settings.json |
-| References | [Delaying allocation when a node leaves](https://www.elastic.co/docs/deploy-manage/distributed-architecture/shard-allocation-relocation-recovery/delaying-allocation-when-node-leaves) |
+| References | [8.19 · delayed allocation](https://www.elastic.co/guide/en/elasticsearch/reference/8.19/delayed-allocation.html)<br>[9.x · Delaying allocation when a node leaves](https://www.elastic.co/docs/deploy-manage/distributed-architecture/shard-allocation-relocation-recovery/delaying-allocation-when-node-leaves) |
 
 **Decision logic**
 
@@ -1751,7 +1786,7 @@ The delayed_timeout setting that prevents immediate re-replication when a node r
 | Thresholds | `hot_rolled_days_info` = 30 ([Tool] Days since rollover for an index still in the ILM hot phase)<br>`top_n` = 15 ([Tool] Maximum rows in an evidence table) |
 | Required input | (ilm_explain.json) and (indices_stats.json) and (indices.json or shards.json or cat_shards.txt) |
 | Source files | commercial/ilm_explain.json / commercial/ilm_policies.json / indices_stats.json |
-| References | [Index lifecycle (phases)](https://www.elastic.co/docs/manage-data/lifecycle/index-lifecycle-management/index-lifecycle)<br>[Data tiers](https://www.elastic.co/docs/manage-data/lifecycle/data-tiers) |
+| References | [8.19 · data tiers](https://www.elastic.co/guide/en/elasticsearch/reference/8.19/data-tiers.html)<br>[8.19 · ilm index lifecycle](https://www.elastic.co/guide/en/elasticsearch/reference/8.19/ilm-index-lifecycle.html)<br>[9.x · Elasticsearch data tiers: hot, warm, cold, and frozen storage explained](https://www.elastic.co/docs/manage-data/lifecycle/data-tiers)<br>[9.x · Index lifecycle (phases)](https://www.elastic.co/docs/manage-data/lifecycle/index-lifecycle-management/index-lifecycle) |
 
 **Decision logic**
 
@@ -1772,7 +1807,7 @@ rollover. Info only: keeping data on hot can be intended (search speed, short re
 | Thresholds | `cost_replicas_min` = 2 ([Tool] Replica count at which an index with no searches is listed)<br>`top_n` = 15 ([Tool] Maximum rows in an evidence table) |
 | Required input | (settings.json) and (indices_stats.json) |
 | Source files | settings.json / indices_stats.json |
-| References | [Clusters, nodes and shards](https://www.elastic.co/docs/deploy-manage/distributed-architecture/clusters-nodes-shards) |
+| References | [8.19 · index modules](https://www.elastic.co/guide/en/elasticsearch/reference/8.19/index-modules.html)<br>[8.19 · cluster stats](https://www.elastic.co/guide/en/elasticsearch/reference/8.19/cluster-stats.html)<br>[9.x · General index settings](https://www.elastic.co/docs/reference/elasticsearch/index-settings/index-modules)<br>[9.x · Clusters, nodes and shards](https://www.elastic.co/docs/deploy-manage/distributed-architecture/clusters-nodes-shards) |
 
 **Decision logic**
 
@@ -1794,7 +1829,7 @@ adding availability against a single node loss. Search counters reset when a sha
 | Thresholds | `tier_gap_pct` = 30 ([Tool] Disk usage gap (percentage points) between hot and a colder tier)<br>`tier_hot_used_pct` = 70 ([Tool] Hot tier disk usage at which colder tiers are compared)<br>`tier_idle_used_pct` = 20 ([Tool] Colder tier disk usage below this is reported as mostly empty) |
 | Required input | (nodes_stats.json) |
 | Source files | nodes_stats.json |
-| References | [Data tiers](https://www.elastic.co/docs/manage-data/lifecycle/data-tiers)<br>[Index lifecycle (phases)](https://www.elastic.co/docs/manage-data/lifecycle/index-lifecycle-management/index-lifecycle) |
+| References | [8.19 · data tiers](https://www.elastic.co/guide/en/elasticsearch/reference/8.19/data-tiers.html)<br>[8.19 · ilm index lifecycle](https://www.elastic.co/guide/en/elasticsearch/reference/8.19/ilm-index-lifecycle.html)<br>[9.x · Elasticsearch data tiers: hot, warm, cold, and frozen storage explained](https://www.elastic.co/docs/manage-data/lifecycle/data-tiers)<br>[9.x · Index lifecycle (phases)](https://www.elastic.co/docs/manage-data/lifecycle/index-lifecycle-management/index-lifecycle) |
 
 **Decision logic**
 
@@ -1814,8 +1849,8 @@ suggests it is larger than the data it holds. Needs at least two non-frozen tier
 | Possible severities | Warning, Info |
 | Thresholds | `disk_projection_days_warn` = 30 ([Tool])<br>`ingest_window_days` = 7 ([Tool] Days of recent indices used to estimate daily ingest volume) |
 | Required input | (settings.json) and (indices_stats.json) and (nodes_stats.json) |
-| Source files | settings.json / indices_stats.json / nodes_stats.json |
-| References | [Data tiers](https://www.elastic.co/docs/manage-data/lifecycle/data-tiers) |
+| Source files | settings.json / indices_stats.json / nodes_stats.json / commercial/data_stream.json / commercial/ilm_explain.json / commercial/ilm_policies.json |
+| References | [8.19 · modules cluster](https://www.elastic.co/guide/en/elasticsearch/reference/8.19/modules-cluster.html)<br>[8.19 · data tiers](https://www.elastic.co/guide/en/elasticsearch/reference/8.19/data-tiers.html)<br>[9.x · Monitoring and retention on ECH and ECE](https://www.elastic.co/docs/deploy-manage/monitor/stack-monitoring/ece-ech-stack-monitoring)<br>[9.x · Cluster-level shard allocation and routing settings](https://www.elastic.co/docs/reference/elasticsearch/configuration-reference/cluster-level-shard-allocation-routing-settings)<br>[9.x · Elasticsearch data tiers: hot, warm, cold, and frozen storage explained](https://www.elastic.co/docs/manage-data/lifecycle/data-tiers) |
 
 **Decision logic**
 
@@ -1838,7 +1873,7 @@ its data stream lifecycle has a retention or frozen_after, and that delay is not
 cluster (otherwise nothing has started to leave yet, as on a young cluster with a long retention). Shrink and downsample copies are placed by the
 date in their backing index name, like mounts (a downsampled copy is smaller than what was ingested, so it is a lower bound).
 Write targets are the explicit ones plus indices that took writes since their shards started. Comparison mode (DIF-008)
-measures real growth instead.
+measures real growth instead. The table includes each contributor’s share. On ECH, flag an elastic-cloud-logs policy without a delete phase only when confirmed for a contributing monitoring stream.
 
 ### COST-005: Storage by data type
 
@@ -1849,7 +1884,7 @@ measures real growth instead.
 | Possible severities | Info |
 | Required input | (indices_stats.json) |
 | Source files | indices_stats.json / commercial/data_stream.json / indices.json |
-| References | [Data stream naming scheme](https://www.elastic.co/docs/reference/fleet/data-streams)<br>[Data tiers](https://www.elastic.co/docs/manage-data/lifecycle/data-tiers) |
+| References | [8.19 · data tiers](https://www.elastic.co/guide/en/elasticsearch/reference/8.19/data-tiers.html)<br>[8.19 · data streams](https://www.elastic.co/guide/en/elasticsearch/reference/8.19/data-streams.html)<br>[9.x · Elasticsearch data tiers: hot, warm, cold, and frozen storage explained](https://www.elastic.co/docs/manage-data/lifecycle/data-tiers)<br>[9.x · Data stream naming scheme](https://www.elastic.co/docs/reference/fleet/data-streams) |
 
 **Decision logic**
 
@@ -1871,7 +1906,7 @@ sit. Rows show index count, documents, primary and total store, and the share of
 | Thresholds | `heap_used_pct_crit` = 85 ([Official] JVM memory pressure to act on (high JVM memory pressure guide))<br>`size_idle_cpu_pct` = 20 ([Tool] Tier counts as having large headroom when every node is below this CPU%)<br>`size_idle_disk_pct` = 30 ([Tool] ... and below this disk% (not used for frozen))<br>`size_idle_heap_pct` = 50 ([Tool] ... and below this heap%)<br>`size_idle_load_per_cpu` = 0.3 ([Tool] ... and below this load15 per CPU)<br>`tier_cpu_pct_warn` = 75 ([Tool] CPU% at which a whole tier counts as saturated) |
 | Required input | (nodes_stats.json) |
 | Source files | nodes_stats.json |
-| References | [Data tiers](https://www.elastic.co/docs/manage-data/lifecycle/data-tiers) |
+| References | [8.19 · data tiers](https://www.elastic.co/guide/en/elasticsearch/reference/8.19/data-tiers.html)<br>[9.x · Elasticsearch data tiers: hot, warm, cold, and frozen storage explained](https://www.elastic.co/docs/manage-data/lifecycle/data-tiers) |
 
 **Decision logic**
 
@@ -1887,6 +1922,69 @@ size_idle_heap_pct and disk below size_idle_disk_pct (disk not used for frozen),
 
 ## Operations and security
 
+### ILM-010: Minimum lifecycle for the next generation
+
+| Item | Details |
+| --- | --- |
+| Function | `ops.r_minimum_lifecycle` |
+| Evidence basis | Reported fact |
+| Possible severities | Info |
+| Thresholds | `top_n` = 15 ([Tool] Maximum rows in an evidence table) |
+| Required input | (data_stream.json) |
+| Source files | commercial/data_stream.json |
+| References | [9.x · Minimum lifecycles for time series data stream](https://www.elastic.co/docs/manage-data/lifecycle/data-stream/dlm-minimum-lifecycle) |
+
+**Decision logic**
+
+9.6.x (ILM-010). Report streams with minimum_lifecycle_enabled=true, no explicit lifecycle and next_generation_managed_by=Data stream lifecycle. This describes the next generation only.
+
+### ING-003: Ingest pipeline count and creation limit
+
+| Item | Details |
+| --- | --- |
+| Function | `ops.r_pipeline_limit` |
+| Evidence basis | Official |
+| Possible severities | Warning, Info |
+| Required input | (pipelines.json) |
+| Source files | pipelines.json / cluster_settings.json / cluster_settings_defaults.json / nodes.json |
+| References | [9.x · Ingest settings](https://www.elastic.co/docs/reference/elasticsearch/configuration-reference/ingest-settings) |
+
+**Decision logic**
+
+9.6.x (ING-003). Pipeline count at or above the observed limit gives a Warning. Comparison against the published default alone gives Info. No byte estimates.
+
+### IDX-016: Deprecated index.number_of_routing_shards
+
+| Item | Details |
+| --- | --- |
+| Function | `ops.r_routing_deprecation` |
+| Evidence basis | Reported fact |
+| Possible severities | Info |
+| Thresholds | `top_n` = 15 ([Tool] Maximum rows in an evidence table) |
+| Required input | (settings.json or index_templates.json or component_templates.json or templates.json) |
+| Source files | settings.json / index_templates.json / component_templates.json / templates.json |
+| References | [8.19 · index modules](https://www.elastic.co/guide/en/elasticsearch/reference/8.19/index-modules.html)<br>[9.x · Elasticsearch deprecations](https://www.elastic.co/docs/release-notes/elasticsearch/deprecations)<br>[9.x · General index settings](https://www.elastic.co/docs/reference/elasticsearch/index-settings/index-modules) |
+
+**Decision logic**
+
+9.6.x (IDX-016). Show index.number_of_routing_shards in settings on user indices, excluding defaults and mounted snapshots. No inference about routing on an existing index. Count declarations on index, component and legacy templates separately.
+
+### SNP-008: Deprecated S3 option disable_chunked_encoding
+
+| Item | Details |
+| --- | --- |
+| Function | `ops.r_s3_deprecation` |
+| Evidence basis | Reported fact |
+| Possible severities | Info |
+| Thresholds | `top_n` = 15 ([Tool] Maximum rows in an evidence table) |
+| Required input | (repositories.json or nodes.json) |
+| Source files | repositories.json / nodes.json |
+| References | [9.x · Elasticsearch deprecations](https://www.elastic.co/docs/release-notes/elasticsearch/deprecations) |
+
+**Decision logic**
+
+9.6.x (SNP-008). Show explicit disable_chunked_encoding values in S3 repository settings or s3.client.<name> settings, including false.
+
 ### OPS-007: Monitoring setup needs checking
 
 | Item | Details |
@@ -1897,6 +1995,7 @@ size_idle_heap_pct and disk below size_idle_disk_pct (disk not used for frozen),
 | Thresholds | `top_n` = 15 ([Tool] Maximum rows in an evidence table) |
 | Required input | (indices_stats.json) |
 | Source files | indices_stats.json / indices_stats.json / cluster_settings.json |
+| References | [8.19 · monitoring settings](https://www.elastic.co/guide/en/elasticsearch/reference/8.19/monitoring-settings.html)<br>[9.x · Monitoring and retention on ECH and ECE](https://www.elastic.co/docs/deploy-manage/monitor/stack-monitoring/ece-ech-stack-monitoring)<br>[9.x · Monitoring settings](https://www.elastic.co/docs/reference/elasticsearch/configuration-reference/monitoring-settings) |
 
 **Decision logic**
 
@@ -1918,10 +2017,11 @@ removed in 10.0 (official deprecations).
 | Thresholds | `license_expiry_days_crit` = 30 ([Tool])<br>`license_expiry_days_warn` = 90 ([Tool]) |
 | Required input | (licenses.json) |
 | Source files | licenses.json |
+| References | [8.19 · get license](https://www.elastic.co/guide/en/elasticsearch/reference/8.19/get-license.html)<br>[9.x · Get license information](https://www.elastic.co/docs/api/elasticsearch/v9/operation/operation-license-get) |
 
 **Decision logic**
 
-license.status != active → Critical. A trial license (30 days at most) → Warning while it runs. Time to expiry <= license_expiry_days_crit days → Critical, <= warn days → Warning, otherwise OK. The reference time is the bundle collection time.
+license.status != active → Critical. A trial license (30 days at most) → Warning while it runs. Time to expiry <= license_expiry_days_crit days → Critical, <= warn days → Warning, otherwise OK. The reference time is the bundle collection time. Missing license status produces no finding.
 
 ### SNP-001, SNP-002, SNP-007, SNP-003, SNP-004, SNP-006, SNP-005: No snapshot repository configured
 
@@ -1932,8 +2032,9 @@ license.status != active → Critical. A trial license (30 days at most) → War
 | Evidence basis | Reported fact / Tool threshold |
 | Possible severities | Critical, Warning, Info, OK |
 | Thresholds | `snapshot_age_hours_crit` = 168 ([Tool] 7 days)<br>`snapshot_age_hours_warn` = 36 ([Tool] Age of the latest snapshot)<br>`snapshot_failed_warn` = 1 ([Tool])<br>`top_n` = 15 ([Tool] Maximum rows in an evidence table) |
-| Required input | (repositories.json or snapshot.json) |
+| Required input | (repositories.json or snapshot.json or slm_policies.json or slm_stats.json or slm_status.json) |
 | Source files | commercial/slm_policies.json / commercial/slm_stats.json / commercial/slm_status.json / repositories.json / snapshot.json |
+| References | [8.19 · snapshot restore](https://www.elastic.co/guide/en/elasticsearch/reference/8.19/snapshot-restore.html)<br>[8.19 · slm api get policy](https://www.elastic.co/guide/en/elasticsearch/reference/8.19/slm-api-get-policy.html)<br>[8.19 · slm api get status](https://www.elastic.co/guide/en/elasticsearch/reference/8.19/slm-api-get-status.html)<br>[8.19 · slm api get stats](https://www.elastic.co/guide/en/elasticsearch/reference/8.19/slm-api-get-stats.html)<br>[9.x · Snapshot and restore](https://www.elastic.co/docs/deploy-manage/tools/snapshot-and-restore)<br>[9.x · Get policy information](https://www.elastic.co/docs/api/elasticsearch/v9/operation/operation-slm-get-lifecycle)<br>[9.x · Get the snapshot lifecycle management status](https://www.elastic.co/docs/api/elasticsearch/v9/operation/operation-slm-get-status)<br>[9.x · Get snapshot lifecycle management statistics](https://www.elastic.co/docs/api/elasticsearch/v9/operation/operation-slm-get-stats) |
 
 **Decision logic**
 
@@ -1949,11 +2050,12 @@ No repository and no snapshot → Critical (SNP-001; skipped when repositories.j
 | Possible severities | Critical, Warning, Info |
 | Thresholds | `top_n` = 15 ([Tool] Maximum rows in an evidence table) |
 | Required input | (ilm_explain.json or ilm_status.json) |
-| Source files | commercial/ilm_explain.json / commercial/ilm_status.json |
+| Source files | commercial/ilm_explain.json / commercial/ilm_explain.json / settings.json / commercial/data_stream.json / indices_stats.json / commercial/ilm_status.json |
+| References | [8.19 · ilm get status](https://www.elastic.co/guide/en/elasticsearch/reference/8.19/ilm-get-status.html)<br>[8.19 · ilm explain lifecycle](https://www.elastic.co/guide/en/elasticsearch/reference/8.19/ilm-explain-lifecycle.html)<br>[9.x · Get the ILM status](https://www.elastic.co/docs/api/elasticsearch/v9/operation/operation-ilm-get-status)<br>[9.x · Explain the lifecycle state](https://www.elastic.co/docs/api/elasticsearch/v9/operation/operation-ilm-explain-lifecycle) |
 
 **Decision logic**
 
-ILM operation_mode != RUNNING → Warning (ILM-001). ilm_explain with step=ERROR or a failed_step → Critical if a rollover-related step failed, otherwise (delete, shrink or migrate steps, failure to delete a write index, etc.) Warning (ILM-002). User indices without ILM (managed=false) and primary > 10GB → Info (ILM-003); indices managed by data stream lifecycle are not counted as unmanaged. A rollover-step error on an index that is no longer written (rolled over) is Warning, not Critical.
+ILM operation_mode != RUNNING → Warning (ILM-001). ilm_explain with step=ERROR or a failed_step → Critical if a rollover-related step failed, otherwise (delete, shrink or migrate steps, failure to delete a write index, etc.) Warning (ILM-002). User indices without ILM (managed=false) and primary > 10GB → Info (ILM-003); indices managed by data stream lifecycle are not counted as unmanaged. A rollover-step error on an index that is no longer written (rolled over) is Warning, not Critical. From 9.6, ILM-003 excludes lookup indices.
 
 ### ML-001, ML-002: Transforms in failed state
 
@@ -1966,6 +2068,7 @@ ILM operation_mode != RUNNING → Warning (ILM-001). ilm_explain with step=ERROR
 | Thresholds | `top_n` = 15 ([Tool] Maximum rows in an evidence table) |
 | Required input | (transform_stats.json or ml_stats.json or ml_anomaly_detectors.json) |
 | Source files | commercial/ml_stats.json / commercial/transform_stats.json |
+| References | [8.19 · ml get job stats](https://www.elastic.co/guide/en/elasticsearch/reference/8.19/ml-get-job-stats.html)<br>[8.19 · ml get datafeed stats](https://www.elastic.co/guide/en/elasticsearch/reference/8.19/ml-get-datafeed-stats.html)<br>[8.19 · get transform stats](https://www.elastic.co/guide/en/elasticsearch/reference/8.19/get-transform-stats.html)<br>[9.x · Get anomaly detection job stats](https://www.elastic.co/docs/api/elasticsearch/v9/operation/operation-ml-get-job-stats)<br>[9.x · Get datafeed stats](https://www.elastic.co/docs/api/elasticsearch/v9/operation/operation-ml-get-datafeed-stats)<br>[9.x · Get transform stats](https://www.elastic.co/docs/api/elasticsearch/v9/operation/operation-transform-get-transform-stats) |
 
 **Decision logic**
 
@@ -1982,6 +2085,7 @@ the job stats (commercial/ml_stats.json, GET _ml/anomaly_detectors/_stats); the 
 | Thresholds | `cert_expiry_days_crit` = 30 ([Tool])<br>`cert_expiry_days_warn` = 90 ([Tool]) |
 | Required input | (ssl_certs.json) |
 | Source files | ssl_certs.json |
+| References | [8.19 · security api ssl](https://www.elastic.co/guide/en/elasticsearch/reference/8.19/security-api-ssl.html)<br>[9.x · Get SSL certificates](https://www.elastic.co/docs/api/elasticsearch/v9/operation/operation-ssl-certificates) |
 
 **Decision logic**
 
@@ -1998,6 +2102,7 @@ On ECH/ECE/ECK the certificates are platform-managed and the advice says so. The
 | Possible severities | Critical, Warning, OK |
 | Required input | (xpack.json) |
 | Source files | commercial/xpack.json |
+| References | [8.19 · security settings](https://www.elastic.co/guide/en/elasticsearch/reference/8.19/security-settings.html)<br>[9.x · Security settings](https://www.elastic.co/docs/reference/elasticsearch/configuration-reference/security-settings) |
 
 **Decision logic**
 
@@ -2013,6 +2118,7 @@ required; without it the addresses are unknown and it stays Critical). Otherwise
 | Possible severities | Info |
 | Required input | (geoip_stats.json) |
 | Source files | geoip_stats.json |
+| References | [8.19 · geoip stats api](https://www.elastic.co/guide/en/elasticsearch/reference/8.19/geoip-stats-api.html)<br>[9.x · Get GeoIP statistics](https://www.elastic.co/docs/api/elasticsearch/v9/operation/operation-ingest-geo-ip-stats) |
 
 **Decision logic**
 
@@ -2031,6 +2137,7 @@ processor, so lookups against it add no location fields.
 | Possible severities | Warning, Info |
 | Required input | (ccr_stats.json) |
 | Source files | commercial/ccr_stats.json |
+| References | [8.19 · ccr get stats](https://www.elastic.co/guide/en/elasticsearch/reference/8.19/ccr-get-stats.html)<br>[9.x · Get cross-cluster replication stats](https://www.elastic.co/docs/api/elasticsearch/v9/operation/operation-ccr-stats) |
 
 **Decision logic**
 
@@ -2049,6 +2156,7 @@ are cumulative per follower task, so a shard with only those counters is listed 
 | Thresholds | `search_expensive_share_warn` = 10 ([Tool] Share of expensive query types in all searches (%)) |
 | Required input | (cluster_stats.json) |
 | Source files | cluster_stats.json (indices.search) |
+| References | [8.19 · indices stats](https://www.elastic.co/guide/en/elasticsearch/reference/8.19/indices-stats.html)<br>[9.x · Get index statistics](https://www.elastic.co/docs/api/elasticsearch/v9/operation/operation-indices-stats) |
 
 **Decision logic**
 
@@ -2068,6 +2176,7 @@ low share → Info. runtime_mappings counts requests that define runtime fields,
 | Thresholds | `disk_io_busy_pct_warn` = 60 ([Tool] Average disk utilization since startup) |
 | Required input | (nodes_stats.json) |
 | Source files | nodes_stats.json (fs.io_stats) |
+| References | [8.19 · cluster nodes stats](https://www.elastic.co/guide/en/elasticsearch/reference/8.19/cluster-nodes-stats.html)<br>[9.x · Get node statistics](https://www.elastic.co/docs/api/elasticsearch/v9/operation/operation-nodes-stats) |
 
 **Decision logic**
 
@@ -2094,7 +2203,7 @@ only this node's; the text says so.
 | Thresholds | `mapping_fields_near_limit_pct` = 90 ([Tool] Field count against total_fields.limit)<br>`nested_fields_near_limit_pct` = 80 ([Tool] Nested field count against nested_fields.limit)<br>`top_n` = 15 ([Tool] Maximum rows in an evidence table) |
 | Required input | (mapping.json) |
 | Source files | mapping.json / mapping.json / settings.json |
-| References | [Mapping limit settings](https://www.elastic.co/docs/reference/elasticsearch/index-settings/mapping-limit)<br>[fielddata mapping parameter](https://www.elastic.co/docs/reference/elasticsearch/mapping-reference/text#fielddata-mapping-param) |
+| References | [8.19 · mapping settings limit](https://www.elastic.co/guide/en/elasticsearch/reference/8.19/mapping-settings-limit.html)<br>[8.19 · indices get mapping](https://www.elastic.co/guide/en/elasticsearch/reference/8.19/indices-get-mapping.html)<br>[8.19 · text](https://www.elastic.co/guide/en/elasticsearch/reference/8.19/text.html)<br>[9.x · Mapping limit settings](https://www.elastic.co/docs/reference/elasticsearch/index-settings/mapping-limit)<br>[9.x · Get mapping definitions](https://www.elastic.co/docs/api/elasticsearch/v9/operation/operation-indices-get-mapping)<br>[9.x · fielddata mapping parameter](https://www.elastic.co/docs/reference/elasticsearch/mapping-reference/text#fielddata-mapping-param) |
 
 **Decision logic**
 
@@ -2119,7 +2228,7 @@ text field with fielddata=true → Warning (MAP-005). nested field count >= nest
 | Thresholds | `top_n` = 15 ([Tool] Maximum rows in an evidence table)<br>`vector_dim_quantize_warn` = 384 ([Official] Quantization recommended for float vectors of 384 dimensions or more) |
 | Required input | (mapping.json) |
 | Source files | mapping.json |
-| References | [Tune approximate kNN search](https://www.elastic.co/docs/deploy-manage/production-guidance/optimize-performance/approximate-knn-search) |
+| References | [8.19 · dense vector](https://www.elastic.co/guide/en/elasticsearch/reference/8.19/dense-vector.html)<br>[8.19 · knn search](https://www.elastic.co/guide/en/elasticsearch/reference/8.19/knn-search.html)<br>[9.x · Dense vector field type](https://www.elastic.co/docs/reference/elasticsearch/mapping-reference/dense-vector)<br>[9.x · Tune approximate kNN search](https://www.elastic.co/docs/deploy-manage/production-guidance/optimize-performance/approximate-knn-search) |
 
 **Decision logic**
 
@@ -2130,31 +2239,22 @@ Fields with index: false have no HNSW graph and are skipped, as are fields witho
 (index version 8_500_0_00), where dense_vector was not indexed by default. Below 8.12 no quantized type exists, so nothing is rated.
 This backs up the template-based rule (VEC-002) with the actual indices.
 
-### ILM-004, ILM-005, ILM-007, ILM-006: ILM policies that roll over without a size condition
+### ILM-004, ILM-005, ILM-007, ILM-006: ILM policies without a rollover size limit
 
 | Item | Details |
 | --- | --- |
 | Function | `deep.r_ilm_policies` |
-| Findings | ILM-004 ILM policies that roll over without a size condition / ILM-005 Rollover shard size condition above the recommended maximum / ILM-007 max_primary_shard_docs set above the built-in limit / ILM-006 ILM policies without a delete phase |
-| Evidence basis | Official / Reported fact |
+| Findings | ILM-004 ILM policies without a rollover size limit / ILM-005 Rollover shard size condition above the recommended maximum / ILM-007 max_primary_shard_docs set above the built-in limit / ILM-006 ILM policies without a delete phase |
+| Evidence basis | Official / Reported fact / Tool threshold |
 | Possible severities | Warning, Info |
 | Thresholds | `ilm_implicit_max_shard_docs` = 200,000,000 ([Official] Rollover always runs at 200M docs per shard; higher values have no effect)<br>`ilm_rollover_max_shard_gb` = 50 ([Official] Recommended upper bound for shard size at rollover)<br>`top_n` = 15 ([Tool] Maximum rows in an evidence table) |
 | Required input | (ilm_policies.json) |
-| Source files | commercial/ilm_policies.json |
-| References | [Rollover (ILM)](https://www.elastic.co/docs/reference/elasticsearch/index-lifecycle-actions/ilm-rollover)<br>[Size your shards](https://www.elastic.co/docs/deploy-manage/production-guidance/optimize-performance/size-shards) |
+| Source files | commercial/ilm_policies.json / commercial/data_stream.json / commercial/ilm_explain.json / settings.json |
+| References | [8.19 · ilm rollover](https://www.elastic.co/guide/en/elasticsearch/reference/8.19/ilm-rollover.html)<br>[8.19 · size your shards](https://www.elastic.co/guide/en/elasticsearch/reference/8.19/size-your-shards.html)<br>[9.x · Rollover](https://www.elastic.co/docs/reference/elasticsearch/index-lifecycle-actions/ilm-rollover)<br>[9.x · Size your shards](https://www.elastic.co/docs/deploy-manage/production-guidance/optimize-performance/size-shards) |
 
 **Decision logic**
 
-Rollover and delete configuration of the ILM policies used by user indices.
-
-No max_primary_shard_size (or max_size) in the hot rollover → Warning (ILM-004): the official recommendation is rollover by shard size,
-and max_age alone leaves small indices piling up depending on the ingest rate (a cause of OVS-002). A policy used by a data stream
-with no rollover action at all is listed in ILM-004 too: that data stream never rolls over, its write index grows without limit and
-the delete phase fails on it while older backing indices exist (or deletes the whole stream when it is the only one). Data streams
-managed by data stream lifecycle are not counted as users of the policy here. max_primary_shard_size > 50GB → Warning (ILM-005).
-No delete phase → Info (ILM-006, unlimited retention). Elastic-managed policies (_meta.managed=true) are checked like the others and marked "(Elastic managed)" in the table.
-max_primary_shard_docs above 200,000,000 → Info (ILM-007): from 8.8 rollover always runs at 200M documents per shard, so a higher
-value has no effect (official). Before 8.8 there is no such implicit condition, so ILM-007 is not raised.
+Check ILM users after excluding indices managed by data stream lifecycle and lookup indices from 9.6. Count stream names only when the next manager is not explicitly DLM or Unmanaged. ILM-004 flags missing size conditions or streams without a rollover action. ILM-005 flags max_primary_shard_size above ilm_rollover_max_shard_gb. ILM-006 reports no delete phase. The bundle cannot rule out external jobs. From 8.8, ILM-007 checks max_primary_shard_docs above the implicit 200M limit. ILM-004 is Info when every match is marked managed, otherwise Warning.
 
 ### ILM-008, ILM-009: Not enough free disk for force merge
 
@@ -2167,7 +2267,7 @@ value has no effect (official). Before 8.8 there is no such implicit condition, 
 | Thresholds | `forcemerge_free_space_factor` = 3 ([Official] max_num_segments=1 may need free space up to 3x the shard size)<br>`forcemerge_stuck_hours` = 24 ([Tool] Time in the forcemerge action before it is reported)<br>`top_n` = 15 ([Tool] Maximum rows in an evidence table) |
 | Required input | (ilm_policies.json or ilm_explain.json) and (nodes_stats.json) |
 | Source files | commercial/ilm_explain.json / nodes_stats.json / commercial/ilm_policies.json / nodes_stats.json / indices.json |
-| References | [Force merge API](https://www.elastic.co/docs/api/doc/elasticsearch/operation/operation-indices-forcemerge)<br>[Force merge (ILM)](https://www.elastic.co/docs/reference/elasticsearch/index-lifecycle-actions/ilm-forcemerge) |
+| References | [8.19 · ilm forcemerge](https://www.elastic.co/guide/en/elasticsearch/reference/8.19/ilm-forcemerge.html)<br>[8.19 · indices forcemerge](https://www.elastic.co/guide/en/elasticsearch/reference/8.19/indices-forcemerge.html)<br>[9.x · Force merge](https://www.elastic.co/docs/reference/elasticsearch/index-lifecycle-actions/ilm-forcemerge)<br>[9.x · Force merge API](https://www.elastic.co/docs/api/elasticsearch/v9/operation/operation-indices-forcemerge) |
 
 **Decision logic**
 
@@ -2193,7 +2293,7 @@ with the force_merge pool size and queue of the data nodes. Partially mounted in
 | Possible severities | Warning |
 | Required input | (cluster_state.json) |
 | Source files | cluster_state.json |
-| References | [Voting configuration exclusions](https://www.elastic.co/docs/api/doc/elasticsearch/operation/operation-cluster-post-voting-config-exclusions) |
+| References | [8.19 · voting config exclusions](https://www.elastic.co/guide/en/elasticsearch/reference/8.19/voting-config-exclusions.html)<br>[8.19 · modules discovery quorums](https://www.elastic.co/guide/en/elasticsearch/reference/8.19/modules-discovery-quorums.html)<br>[9.x · Update voting configuration exclusions](https://www.elastic.co/docs/api/elasticsearch/v9/operation/operation-cluster-post-voting-config-exclusions)<br>[9.x · Quorum-based decision making](https://www.elastic.co/docs/deploy-manage/distributed-architecture/discovery-cluster-formation/modules-discovery-quorums) |
 
 **Decision logic**
 
@@ -2210,7 +2310,7 @@ This is a temporary setting used when removing or replacing master-eligible node
 | Possible severities | Critical, Warning, Info |
 | Required input | (nodes_shutdown_status.json) |
 | Source files | commercial/nodes_shutdown_status.json |
-| References | [Node shutdown API](https://www.elastic.co/docs/api/doc/elasticsearch/group/endpoint-shutdown) |
+| References | [8.19 · get shutdown](https://www.elastic.co/guide/en/elasticsearch/reference/8.19/get-shutdown.html)<br>[9.x · Add and remove Elasticsearch nodes on self-managed clusters](https://www.elastic.co/docs/deploy-manage/maintenance/add-and-remove-elasticsearch-nodes) |
 
 **Decision logic**
 
@@ -2230,6 +2330,7 @@ after the node leaves) and shows COMPLETE at once, so a completed RESTART record
 | Thresholds | `top_n` = 15 ([Tool] Maximum rows in an evidence table) |
 | Required input | (shard_stores.json) |
 | Source files | shard_stores.json |
+| References | [8.19 · indices shards stores](https://www.elastic.co/guide/en/elasticsearch/reference/8.19/indices-shards-stores.html)<br>[9.x · Get index shard stores](https://www.elastic.co/docs/api/elasticsearch/v9/operation/operation-indices-shard-stores) |
 
 **Decision logic**
 
@@ -2245,6 +2346,7 @@ Critical. Other store exceptions, such as a shard lock held during a close or a 
 | Possible severities | Warning |
 | Required input | (remote_cluster_info.json) |
 | Source files | remote_cluster_info.json |
+| References | [8.19 · cluster remote info](https://www.elastic.co/guide/en/elasticsearch/reference/8.19/cluster-remote-info.html)<br>[9.x · Get remote cluster information](https://www.elastic.co/docs/api/elasticsearch/v9/operation/operation-cluster-remote-info) |
 
 **Decision logic**
 
@@ -2260,6 +2362,7 @@ Remote clusters with connected=false in remote_cluster_info → Warning (OPS-003
 | Thresholds | `frozen_cache_turnover_per_day` = 1.0 (Frozen shared cache evictions per day, as a multiple of the cache region count, that counts as excessive turnover (FRZ-001)) |
 | Required input | (searchable_snapshots_cache_stats.json) |
 | Source files | commercial/searchable_snapshots_cache_stats.json |
+| References | [8.19 · searchable snapshots api cache stats](https://www.elastic.co/guide/en/elasticsearch/reference/8.19/searchable-snapshots-api-cache-stats.html)<br>[9.x · Get cache statistics](https://www.elastic.co/docs/api/elasticsearch/v9/operation/operation-searchable-snapshots-cache-stats) |
 
 **Decision logic**
 
@@ -2277,7 +2380,7 @@ a sign that the cache is small compared to the searched data (tool threshold); o
 | Possible severities | Critical, Warning |
 | Required input | (nodes_stats.json) |
 | Source files | nodes_stats.json / commercial/searchable_snapshots_cache_stats.json / nodes_hot_threads.txt |
-| References | [Searchable snapshots](https://www.elastic.co/docs/deploy-manage/tools/snapshot-and-restore/searchable-snapshots) |
+| References | [8.19 · searchable snapshots api cache stats](https://www.elastic.co/guide/en/elasticsearch/reference/8.19/searchable-snapshots-api-cache-stats.html)<br>[8.19 · searchable snapshots](https://www.elastic.co/guide/en/elasticsearch/reference/8.19/searchable-snapshots.html)<br>[9.x · Get cache statistics](https://www.elastic.co/docs/api/elasticsearch/v9/operation/operation-searchable-snapshots-cache-stats)<br>[9.x · Searchable snapshots](https://www.elastic.co/docs/deploy-manage/tools/snapshot-and-restore/searchable-snapshots) |
 
 **Decision logic**
 
@@ -2301,6 +2404,7 @@ queue and rejections. "Direct buffer memory" errors in the server logs → Criti
 | Possible severities | Warning |
 | Required input | (nodes_stats.json) |
 | Source files | nodes_stats.json |
+| References | [8.19 · cluster nodes stats](https://www.elastic.co/guide/en/elasticsearch/reference/8.19/cluster-nodes-stats.html)<br>[9.x · Get node statistics](https://www.elastic.co/docs/api/elasticsearch/v9/operation/operation-nodes-stats) |
 
 **Decision logic**
 
@@ -2316,6 +2420,7 @@ Nodes with nodes_stats.script.compilation_limit_triggered > 0 → Warning (PERF-
 | Thresholds | `top_n` = 15 ([Tool] Maximum rows in an evidence table) |
 | Required input | (nodes_stats.json) |
 | Source files | nodes_stats.json |
+| References | [8.19 · cluster nodes stats](https://www.elastic.co/guide/en/elasticsearch/reference/8.19/cluster-nodes-stats.html)<br>[9.x · Get node statistics](https://www.elastic.co/docs/api/elasticsearch/v9/operation/operation-nodes-stats) |
 
 **Decision logic**
 
@@ -2334,6 +2439,7 @@ processors (enrich, inference) the time includes waiting for the lookup or the M
 | Possible severities | Warning, Info |
 | Required input | (nodes_stats.json) |
 | Source files | nodes_stats.json |
+| References | [8.19 · cluster state](https://www.elastic.co/guide/en/elasticsearch/reference/8.19/cluster-state.html)<br>[9.x · Cluster state](https://www.elastic.co/docs/deploy-manage/distributed-architecture/discovery-cluster-formation/cluster-state-overview) |
 
 **Decision logic**
 
@@ -2351,6 +2457,7 @@ its size and the average commit time are reported as Info. Failure counts are su
 | Possible severities | Warning |
 | Required input | (nodes.json) |
 | Source files | nodes.json |
+| References | [8.19 · cat plugins](https://www.elastic.co/guide/en/elasticsearch/reference/8.19/cat-plugins.html)<br>[9.x · Get plugin information](https://www.elastic.co/docs/api/elasticsearch/v9/operation/operation-cat-plugins) |
 
 **Decision logic**
 
@@ -2365,6 +2472,7 @@ Warning if the installed plugins (name and version) are not identical on every n
 | Possible severities | Warning |
 | Required input | (ml_trained_models_stats.json) |
 | Source files | commercial/ml_trained_models_stats.json |
+| References | [8.19 · get trained models stats](https://www.elastic.co/guide/en/elasticsearch/reference/8.19/get-trained-models-stats.html)<br>[9.x · Get trained models usage info](https://www.elastic.co/docs/api/elasticsearch/v9/operation/operation-ml-get-trained-models-stats) |
 
 **Decision logic**
 
@@ -2380,6 +2488,7 @@ Warning if a trained model deployment has a state other than started, or an allo
 | Possible severities | Warning, Info |
 | Required input | (watcher_stack.json or autoscaling_capacity.json or rollup_jobs.json) |
 | Source files | commercial/autoscaling_capacity.json / commercial/rollup_jobs.json / commercial/watcher_stack.json |
+| References | [8.19 · watcher api stats](https://www.elastic.co/guide/en/elasticsearch/reference/8.19/watcher-api-stats.html)<br>[8.19 · autoscaling get autoscaling capacity](https://www.elastic.co/guide/en/elasticsearch/reference/8.19/autoscaling-get-autoscaling-capacity.html)<br>[8.19 · rollup get job](https://www.elastic.co/guide/en/elasticsearch/reference/8.19/rollup-get-job.html)<br>[9.x · Get Watcher statistics](https://www.elastic.co/docs/api/elasticsearch/v9/operation/operation-watcher-stats)<br>[9.x · Autoscaling](https://www.elastic.co/docs/deploy-manage/autoscaling)<br>[9.x · Get rollup job information](https://www.elastic.co/docs/api/elasticsearch/v9/operation/operation-rollup-get-jobs) |
 
 **Decision logic**
 
@@ -2399,6 +2508,7 @@ Rollup jobs present → Info (OPS-006, rollup is deprecated from 8.11 and replac
 | Thresholds | `hot_thread_pct_warn` = 50 ([Tool] CPU% of a single thread)<br>`top_n` = 15 ([Tool] Maximum rows in an evidence table) |
 | Required input | (nodes_hot_threads.txt) |
 | Source files | nodes_hot_threads.txt |
+| References | [8.19 · cluster nodes hot threads](https://www.elastic.co/guide/en/elasticsearch/reference/8.19/cluster-nodes-hot-threads.html)<br>[9.x · Get the hot threads for nodes](https://www.elastic.co/docs/api/elasticsearch/v9/operation/operation-nodes-hot-threads) |
 
 **Decision logic**
 
@@ -2415,13 +2525,14 @@ Threads below 0.5% CPU are ignored for cause counting when any busier thread exi
 | Function | `runtime.r_logs` |
 | Findings | LOG-001 Error patterns found in server logs / LOG-000 Diagnostics bundle without server logs |
 | Evidence basis | Reported fact |
-| Possible severities | Info, OK |
+| Possible severities | Warning, Info, OK |
 | Thresholds | `log_scan_bytes` = 8MiB ([Tool] Bytes scanned per log file (from the end))<br>`top_n` = 15 ([Tool] Maximum rows in an evidence table) |
 | Source files | diagnostics.log / logs/ / manifest.json |
+| References | [8.19 · logging](https://www.elastic.co/guide/en/elasticsearch/reference/8.19/logging.html)<br>[9.x · Operational logging](https://www.elastic.co/docs/deploy-manage/monitor/logging-configuration) |
 
 **Decision logic**
 
-No logs/ directory → Info (LOG-000). If the bundle was collected in local/remote mode and diagnostics.log shows that the tool failed to match the target node, that failure is reported as the cause of the missing logs; otherwise the finding says the bundle has no server logs. If logs exist, scans only the last log_scan_bytes of each file, up to 40 files (gc.log* and duplicate _server.json excluded), for fixed patterns (OOM, long old GC, master not discovered, CircuitBreaking, rejected execution, watermark exceeded, node disconnected, mapping parse errors, etc.). The finding takes the highest severity among the detected patterns (LOG-001); none detected → OK.
+No logs/ directory → Info (LOG-000). If the bundle was collected in local/remote mode and diagnostics.log shows that the tool failed to match the target node, that failure is reported as the cause of the missing logs; otherwise the finding says the bundle has no server logs. If logs exist, scans only the last log_scan_bytes of each file, up to 40 files (gc.log* and duplicate _server.json excluded), for fixed patterns (OOM, long old GC, master not discovered, CircuitBreaking, rejected execution, watermark exceeded, node disconnected, mapping parse errors, etc.). The finding takes the highest severity among the detected patterns (LOG-001); none detected → OK. On 9.5.0 through 9.5.8 and 9.6.0, the exact text cannot wrap PEK for disk adds a Warning. No readable server log gives Info.
 
 ## OS settings (syscalls/ in local and remote mode)
 
@@ -2435,7 +2546,7 @@ No logs/ directory → Info (LOG-000). If the bundle was collected in local/remo
 | Possible severities | Critical, Warning, Info, OK |
 | Required input | (syscalls/sysctl.txt or syscalls/proc-limit.txt or syscalls/dmesg.txt) |
 | Source files | syscalls/dmesg.txt / syscalls/proc-limit.txt / syscalls/sysctl.txt / syscalls/sysctl.txt / nodes.json |
-| References | [vm.max_map_count setting](https://www.elastic.co/docs/deploy-manage/deploy/self-managed/vm-max-map-count)<br>[Bootstrap checks](https://www.elastic.co/docs/deploy-manage/deploy/self-managed/bootstrap-checks)<br>[Swap disabled](https://www.elastic.co/docs/deploy-manage/deploy/self-managed/setup-configuration-memory)<br>[File descriptors setting](https://www.elastic.co/docs/deploy-manage/deploy/self-managed/file-descriptors)<br>[Thread count limit setting](https://www.elastic.co/docs/deploy-manage/deploy/self-managed/max-number-of-threads) |
+| References | [8.19 · vm max map count](https://www.elastic.co/guide/en/elasticsearch/reference/8.19/vm-max-map-count.html)<br>[8.19 · setup configuration memory](https://www.elastic.co/guide/en/elasticsearch/reference/8.19/setup-configuration-memory.html)<br>[8.19 · bootstrap checks](https://www.elastic.co/guide/en/elasticsearch/reference/8.19/bootstrap-checks.html)<br>[8.19 · file descriptors](https://www.elastic.co/guide/en/elasticsearch/reference/8.19/file-descriptors.html)<br>[8.19 · max number of threads](https://www.elastic.co/guide/en/elasticsearch/reference/8.19/max-number-of-threads.html)<br>[9.x · Increase virtual memory](https://www.elastic.co/docs/deploy-manage/deploy/self-managed/vm-max-map-count)<br>[9.x · Virtual memory on ECK](https://www.elastic.co/docs/deploy-manage/deploy/cloud-on-k8s/virtual-memory)<br>[9.x · Disable swapping](https://www.elastic.co/docs/deploy-manage/deploy/self-managed/setup-configuration-memory)<br>[9.x · Bootstrap checks](https://www.elastic.co/docs/deploy-manage/deploy/self-managed/bootstrap-checks)<br>[9.x · Increase the file descriptor limit](https://www.elastic.co/docs/deploy-manage/deploy/self-managed/file-descriptors)<br>[9.x · Increase the maximum number of threads](https://www.elastic.co/docs/deploy-manage/deploy/self-managed/max-number-of-threads) |
 
 **Decision logic**
 
@@ -2457,6 +2568,7 @@ When every node sets node.store.allow_mmap: false, ES skips the max map count ch
 | Evidence basis | Computed |
 | Possible severities | Warning |
 | Source files | version.json / nodes.json |
+| References | [8.19 · cluster stats](https://www.elastic.co/guide/en/elasticsearch/reference/8.19/cluster-stats.html)<br>[9.x · Get cluster info](https://www.elastic.co/docs/api/elasticsearch/v9/operation/operation-info) |
 
 **Decision logic**
 
@@ -2471,6 +2583,7 @@ the cluster name differs and fewer than half of the node names overlap. The delt
 | Evidence basis | Computed |
 | Possible severities | Critical, Warning, Info |
 | Source files | cluster_health.json (comparison of the two bundles) |
+| References | [8.19 · cluster health](https://www.elastic.co/guide/en/elasticsearch/reference/8.19/cluster-health.html)<br>[9.x · Get the cluster health status](https://www.elastic.co/docs/api/elasticsearch/v9/operation/operation-cluster-health) |
 
 **Decision logic**
 
@@ -2486,6 +2599,7 @@ When the cluster status differs between the two bundles (DIF-001). Worse -> the 
 | Evidence basis | Computed |
 | Possible severities | Warning, Info |
 | Source files | nodes.json (comparison of the two bundles) / nodes_stats.json (comparison of the two bundles) |
+| References | [8.19 · cluster nodes info](https://www.elastic.co/guide/en/elasticsearch/reference/8.19/cluster-nodes-info.html)<br>[9.x · Get node information](https://www.elastic.co/docs/api/elasticsearch/v9/operation/operation-nodes-info) |
 
 **Decision logic**
 
@@ -2501,6 +2615,7 @@ Node with the same name restarted: its uptime went down, or grew less than the i
 | Possible severities | Critical, Warning, Info |
 | Thresholds | `rejected_crit` = 1,000 ([Tool] Total cumulative rejections)<br>`top_n` = 15 ([Tool] Maximum rows in an evidence table) |
 | Source files | nodes_stats.json (comparison of the two bundles) |
+| References | [8.19 · modules threadpool](https://www.elastic.co/guide/en/elasticsearch/reference/8.19/modules-threadpool.html)<br>[9.x · Thread pool settings](https://www.elastic.co/docs/reference/elasticsearch/configuration-reference/thread-pool-settings) |
 
 **Decision logic**
 
@@ -2517,6 +2632,7 @@ value is the increase, over its uptime.
 | Possible severities | Warning, Info |
 | Thresholds | `old_gc_per_hour_warn` = 6 ([Tool] Old GC count per hour)<br>`old_gc_time_ratio_warn` = 0.02 ([Tool] Cumulative old GC time / uptime) |
 | Source files | nodes_stats.json (comparison of the two bundles) |
+| References | [8.19 · cluster nodes stats](https://www.elastic.co/guide/en/elasticsearch/reference/8.19/cluster-nodes-stats.html)<br>[9.x · Get node statistics](https://www.elastic.co/docs/api/elasticsearch/v9/operation/operation-nodes-stats) |
 
 **Decision logic**
 
@@ -2532,6 +2648,7 @@ A node that restarted (uptime went down) counts from 0 over its uptime.
 | Possible severities | Critical, Warning |
 | Thresholds | `breaker_delta_crit` = 10 ([Tool] Breaker trips between two bundles that make DIF-007 Critical) |
 | Source files | nodes_stats.json (comparison of the two bundles) |
+| References | [8.19 · circuit breaker](https://www.elastic.co/guide/en/elasticsearch/reference/8.19/circuit-breaker.html)<br>[9.x · Circuit breaker settings](https://www.elastic.co/docs/reference/elasticsearch/configuration-reference/circuit-breaker-settings) |
 
 **Decision logic**
 
@@ -2547,6 +2664,7 @@ or joined (started inside the interval) counts from 0.
 | Possible severities | Critical, Warning, Info |
 | Thresholds | `diff_min_hours_for_projection` = 1.0 ([Tool] No extrapolation for intervals shorter than this)<br>`disk_projection_days_warn` = 30 ([Tool]) |
 | Source files | nodes_stats.json (comparison of the two bundles) |
+| References | [8.19 · cluster nodes stats](https://www.elastic.co/guide/en/elasticsearch/reference/8.19/cluster-nodes-stats.html)<br>[9.x · Get node statistics](https://www.elastic.co/docs/api/elasticsearch/v9/operation/operation-nodes-stats) |
 
 **Decision logic**
 
@@ -2568,6 +2686,7 @@ not rated: shards moved between nodes, so its growth is not ingest.
 | Possible severities | Warning, Info |
 | Thresholds | `workload_skew_min_per_sec` = 10 (Minimum average operations per second per node in a tier before the indexing skew is rated (DIF-009))<br>`workload_skew_ratio_warn` = 1.8 ([Tool] Busiest node / average) |
 | Source files | nodes_stats.json (comparison of the two bundles) |
+| References | [8.19 · cluster nodes stats](https://www.elastic.co/guide/en/elasticsearch/reference/8.19/cluster-nodes-stats.html)<br>[9.x · Get node statistics](https://www.elastic.co/docs/api/elasticsearch/v9/operation/operation-nodes-stats) |
 
 **Decision logic**
 
@@ -2587,6 +2706,7 @@ the totals and the skew.
 | Possible severities | Info |
 | Thresholds | `index_growth_min_bytes` = 1GiB ([Tool])<br>`top_n` = 15 ([Tool] Maximum rows in an evidence table) |
 | Source files | indices_stats.json (comparison of the two bundles) |
+| References | [8.19 · indices stats](https://www.elastic.co/guide/en/elasticsearch/reference/8.19/indices-stats.html)<br>[9.x · Get index statistics](https://www.elastic.co/docs/api/elasticsearch/v9/operation/operation-indices-stats) |
 
 **Decision logic**
 
@@ -2602,6 +2722,7 @@ not as one new and one deleted index.
 | Evidence basis | Computed |
 | Possible severities | Info |
 | Source files | nodes_stats.json (consecutive bundles) |
+| References | [8.19 · cluster nodes stats](https://www.elastic.co/guide/en/elasticsearch/reference/8.19/cluster-nodes-stats.html)<br>[9.x · Get node statistics](https://www.elastic.co/docs/api/elasticsearch/v9/operation/operation-nodes-stats) |
 
 **Decision logic**
 
@@ -2624,6 +2745,7 @@ Info only.
 | Evidence basis | Computed |
 | Possible severities | Critical, Warning, Info |
 | Source files | Comparison of findings in the two bundles |
+| References | [8.19 · setup upgrade](https://www.elastic.co/guide/en/elasticsearch/reference/8.19/setup-upgrade.html)<br>[9.x · Versioning and availability](https://www.elastic.co/docs/get-started/versioning-availability) |
 
 **Decision logic**
 
@@ -2639,7 +2761,7 @@ Official default, kind, meaning and effect of change for each setting used by SE
 - Precedence (official): transient > persistent > elasticsearch.yml > default
 - A dynamic setting can be changed with `PUT _cluster/settings` (or the index settings API). Setting it to `null` restores the default.
 - A static setting can only be changed in elasticsearch.yml on every target node and needs a restart. Static index settings can only be changed on a closed index.
-- `cluster_settings_defaults` in the bundle already reflects yml values, and keys set through the API do not report a default. So the original default comes from this table (official docs for 9.5).
+- `cluster_settings_defaults` in the bundle already reflects yml values, and keys set through the API do not report a default. So the original default comes from this table (official docs for 9.6).
 - ↑ is the effect of setting a value above the default, ↓ below it. A setting that is not in this table is shown in the report with its value only, marked as not documented.
 
 | Setting | Default | Kind | Scope | Meaning | Effect of change | Risk (up/down) | Docs |
@@ -2676,12 +2798,13 @@ Official default, kind, meaning and effect of change for each setting used by SE
 | `cluster.routing.allocation.total_shards_per_node` | -1 | dynamic | cluster | Upper limit on the total number of shards per node (-1 = unlimited). | ↓ Shards that hit the limit stay unassigned. After a node failure they cannot move to the remaining nodes, which can turn the cluster red. | - / WARNING | [Cluster-level shard allocation and routing](https://www.elastic.co/docs/reference/elasticsearch/configuration-reference/cluster-level-shard-allocation-routing-settings) |
 | `cluster.routing.rebalance.enable` | all | dynamic | cluster | Which shards are allowed to be rebalanced. | Rebalancing is restricted, so shards do not move to new nodes even after you add nodes, and the uneven distribution stays. | WARNING | [Cluster-level shard allocation and routing](https://www.elastic.co/docs/reference/elasticsearch/configuration-reference/cluster-level-shard-allocation-routing-settings) |
 | `cluster.routing.use_adaptive_replica_selection` | true | dynamic | cluster | Distributes search requests across copies based on response time and queue length (adaptive replica selection, ARS). | With false, requests are distributed round-robin, and a single slow node raises the p99 of all searches. | WARNING | [Search shard routing](https://www.elastic.co/docs/reference/elasticsearch/rest-apis/search-shard-routing) |
+| `data_streams.lifecycle.minimum.enabled` | true | dynamic | cluster | Minimum lifecycle for eligible time series data streams without an explicit lifecycle. | Disabling this fallback can stop automatic rollover for affected streams. Check ILM ownership first. | - | [Minimum lifecycle](https://www.elastic.co/docs/manage-data/lifecycle/data-stream/dlm-minimum-lifecycle) |
 | `http.max_content_length` | 100mb | static | node | Maximum size of an HTTP request body. | ↑ Large bulk requests and documents are allowed, which raises the risk of heap spikes (the setting cannot exceed 2GB, Integer.MAX_VALUE bytes).<br>↓ Large bulk requests are rejected with 413. | WARNING / INFO | [Networking settings](https://www.elastic.co/docs/reference/elasticsearch/configuration-reference/networking-settings) |
 | `index.auto_expand_replicas` | false | dynamic | index | Adjusts the replica count automatically to the number of data nodes. | With a wide range (max all or above 1), adding nodes adds replicas automatically, and disk and recovery load spike on a large index. | INFO | [Index modules (index settings)](https://www.elastic.co/docs/reference/elasticsearch/index-settings/index-modules) |
 | `index.blocks.read_only` | false | dynamic | index | Read-only. | With true, writes and metadata changes are rejected. | WARNING | [Index blocks](https://www.elastic.co/docs/reference/elasticsearch/index-settings/index-block) |
 | `index.blocks.read_only_allow_delete` | false | dynamic | index | Read-only (deletes allowed). Set automatically at flood stage. | With true, indexing is rejected. ES releases the block automatically once the node drops below the high watermark; clear it by hand if it was set by hand. | WARNING | [Index blocks](https://www.elastic.co/docs/reference/elasticsearch/index-settings/index-block) |
 | `index.blocks.write` | false | dynamic | index | Blocks writes. | With true, indexing is rejected. | WARNING | [Index blocks](https://www.elastic.co/docs/reference/elasticsearch/index-settings/index-block) |
-| `index.codec` | default(LZ4) | static | index | Compression method for stored fields (logsdb, and from 9.5 the columnar and logsdb_columnar modes, default to best_compression; standard and time_series use LZ4). | best_compression saves storage but adds decompression cost when fetching documents. It is a static setting, so it can only be changed on a closed index, and existing segments pick it up after a merge. | INFO | [Index modules (index settings)](https://www.elastic.co/docs/reference/elasticsearch/index-settings/index-modules) |
+| `index.codec` | default(LZ4) | static | index | Stored field compression. logsdb, columnar, logsdb_columnar and vectordb_columnar default to best_compression. standard and time_series use LZ4. | best_compression saves storage but adds decompression cost when fetching documents. It is a static setting, so it can only be changed on a closed index, and existing segments pick it up after a merge. | INFO | [Index modules (index settings)](https://www.elastic.co/docs/reference/elasticsearch/index-settings/index-modules) |
 | `index.highlight.max_analyzed_offset` | 1000000 | dynamic | index | Maximum number of characters analyzed for highlighting. | ↑ Highlighting large documents uses a lot of CPU and heap.<br>↓ Highlights of long documents are truncated or fail. | INFO / INFO | [Index modules (index settings)](https://www.elastic.co/docs/reference/elasticsearch/index-settings/index-modules) |
 | `index.mapping.depth.limit` | 20 | dynamic | index | Maximum object nesting depth. | ↑ Deeply nested documents are allowed.<br>↓ Indexing may be rejected. | INFO / INFO | [Mapping limit settings](https://www.elastic.co/docs/reference/elasticsearch/index-settings/mapping-limit) |
 | `index.mapping.nested_fields.limit` | 100 (50 for indices created before 9.3) | dynamic | index | Limit on the number of nested type fields. | ↑ Nested fields create hidden documents, which are expensive to store and search.<br>↓ Mappings are rejected. | WARNING / INFO | [Mapping limit settings](https://www.elastic.co/docs/reference/elasticsearch/index-settings/mapping-limit) |
@@ -2720,6 +2843,9 @@ Official default, kind, meaning and effect of change for each setting used by SE
 | `indices.recovery.max_bytes_per_sec` | 40mb (dedicated cold/frozen nodes: 40mb to 250mb by total memory) | dynamic | cluster | Recovery bandwidth limit per node (dedicated cold/frozen nodes get a value calculated automatically from memory). | ↑ Recovery is faster, but recovery traffic can take I/O away from the service.<br>↓ Recovery after a node replacement or restart is slower, so the cluster stays yellow longer. | INFO / WARNING | [Index recovery settings](https://www.elastic.co/docs/reference/elasticsearch/configuration-reference/index-recovery-settings) |
 | `indices.requests.cache.size` | 1% | static | node | Size of the shard request cache (relative to heap). | ↑ More heap stays occupied.<br>↓ The aggregation result cache helps less. | INFO / INFO | [Shard request cache settings](https://www.elastic.co/docs/reference/elasticsearch/configuration-reference/shard-request-cache-settings) |
 | `ingest.geoip.downloader.enabled` | true | dynamic | cluster | Automatic download of the GeoIP database. | false is normal in an air-gapped environment. In that case you must distribute the database manually for the geoip processor to work. | - | [GeoIP processor](https://www.elastic.co/docs/reference/enrich-processor/geoip-processor) |
+| `ingest.pipeline.max_pipeline_size` | 1mb | dynamic | cluster | Maximum serialized size of one pipeline. | Applies on creation and update. The raw request body is also checked against this limit. | - | [Ingest settings](https://www.elastic.co/docs/reference/elasticsearch/configuration-reference/ingest-settings) |
+| `ingest.pipeline.max_pipelines` | 10000 | dynamic | cluster | Maximum number of ingest pipelines. | A lower limit restricts new pipelines. Existing pipelines continue to run. | - | [Ingest settings](https://www.elastic.co/docs/reference/elasticsearch/configuration-reference/ingest-settings) |
+| `ingest.pipeline.max_total_metadata_size` | 25mb | dynamic | cluster | Maximum combined size of serialized pipelines. | Restricts changes that increase total size. Replacements of equal or smaller size can still pass this limit. | - | [Ingest settings](https://www.elastic.co/docs/reference/elasticsearch/configuration-reference/ingest-settings) |
 | `logger.level` | INFO (from the Elasticsearch source; not in the docs) | static | node | Root log level read at startup (node setting). | Changing it needs a restart. To change the root level at runtime, set logger._root through the cluster settings API. | INFO | [Miscellaneous cluster settings](https://www.elastic.co/docs/reference/elasticsearch/configuration-reference/miscellaneous-cluster-settings) |
 | `network.breaker.inflight_requests.limit` | 100% | dynamic | cluster | Size limit for in-flight requests (transport/HTTP). | ↑ Large bulk requests arriving together can spike heap.<br>↓ Large requests are rejected. | WARNING / INFO | [Circuit breaker settings](https://www.elastic.co/docs/reference/elasticsearch/configuration-reference/circuit-breaker-settings) |
 | `node.processors` | Number of available processors (automatic) | static | node | Number of CPUs that ES sees (the basis for thread pool sizing). | Setting it too high creates too many threads, and too low leaves CPU unused. Use it to match the CPU limit in a container. | INFO | [Thread pool settings](https://www.elastic.co/docs/reference/elasticsearch/configuration-reference/thread-pool-settings) |

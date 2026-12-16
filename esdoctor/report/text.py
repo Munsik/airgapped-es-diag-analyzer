@@ -13,7 +13,7 @@ def _mark(severity):
 
 
 def console(result, show_ok=True, width=100):
-    f = result.facts()
+    f = result.display_facts()
     lines = []
     bar = "=" * width
     lines.append(bar)
@@ -32,6 +32,7 @@ def console(result, show_ok=True, width=100):
     lines.append(T("report.text.console.09") % result.grade)
     lines.append(T("report.text.console.10")
                  % (c[Severity.CRITICAL], c[Severity.WARNING], c[Severity.INFO], c[Severity.OK]))
+    lines.extend(result.scope_lines())
     lines.append(bar)
     lines.append("")
 
@@ -100,6 +101,7 @@ def console(result, show_ok=True, width=100):
             lines.extend("      " + ln for ln in _ascii_table(fd.evidence))
         if fd.source:
             lines.append(T("report.text.console.22") % fd.source)
+        lines.extend("    %s  %s" % ref for ref in fd.refs)
     lines.append("")
     sk = getattr(result.ctx, "skipped_rules", [])
     if sk:
@@ -128,7 +130,7 @@ def _ascii_table(ev, max_rows=15):
 
 
 def markdown(result, show_ok=True):
-    f = result.facts()
+    f = result.display_facts()
     c = result.counts
     md = []
     md.append(T("report.text.markdown.01"))
@@ -149,6 +151,8 @@ def markdown(result, show_ok=True):
     md.append(T("report.text.markdown.13") % result.grade)
     md.append(T("report.text.markdown.14")
               % (c[Severity.CRITICAL], c[Severity.WARNING], c[Severity.INFO], c[Severity.OK]))
+    md.append("")
+    md.extend("> " + line + "  " for line in result.scope_lines())
     md.append("")
     md.append(T("report.text.markdown.15"))
     md.append("")
@@ -261,7 +265,7 @@ def markdown(result, show_ok=True):
         md.append("| %s | %s | %s | %s | %s | %s | %s | %s | %s | %s | %s |" % (
             n["name"], n["roles"], n["version"],
             ("%s%%" % n["heap_used_pct"]) if n["heap_used_pct"] is not None else "-",
-            n["heap_max"], n["ram"], n["cpu"], n["load15"],
+            n["heap_max"], n["ram"], n["cpu"] if n["cpu"] is not None else "-", n["load15"] if n["load15"] is not None else "-",
             n["disk_used_pct"], n["disk_total"], n["zone"]))
     md.append("")
     return "\n".join(md)

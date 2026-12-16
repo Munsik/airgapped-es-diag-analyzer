@@ -238,12 +238,15 @@ def _drain_after_ms(ctx, name):
 
     ILM: rollover max_age (0 when the rollover has no age condition) plus the min_age of the first phase after hot (min_age counts
     from the rollover). Data stream lifecycle: the shorter of the retention and frozen_after."""
-    pol = ctx.index_setting(name, "index.lifecycle.name")
+    pol = ctx.ilm_policy_of(name)
     if not pol:
         if ctx.dlm_managed(name):
             ds = ctx.stream_of(name) or {}
             lc = ((ds.get("failure_store") or {}).get("lifecycle") if name.startswith(".fs-") else ds.get("lifecycle")) or {}
-            vals = [parse_time_ms(lc.get(k)) for k in ("data_retention", "effective_retention", "frozen_after")]
+            if not isinstance(lc, dict):
+                return None
+            retention = lc.get("effective_retention", lc.get("data_retention"))
+            vals = [parse_time_ms(v) for v in (retention, lc.get("frozen_after"))]
             vals = [v for v in vals if v is not None and v >= 0]
             return min(vals) if vals else None
         return None
@@ -392,16 +395,36 @@ def r_ingest_headroom(ctx):
     stays = sum(p for p, d in parts if d is None or d > oldest)
     stay_share = stays / window_bytes
     warn = days is not None and days <= ctx.t["disk_projection_days_warn"] and stay_share > 0.5
-    top = [[k, fmt_bytes(v / (span / DAY_MS)) + "/d"] for k, v in contrib.most_common(10)]
-    return [Finding(
+    top = [[k, fmt_bytes(v / (span / DAY_MS)) + "/d", "%.1f%%" % (100 * v / window_bytes)]
+           for k, v in contrib.most_common(10)]
+    # Require both a stream and actual ILM ownership, not a name match alone.
+    cloud = set()
+    if ctx.deployment == "ECH":
+        phases = _phases(ctx, "elastic-cloud-logs")
+        if phases and "delete" not in phases:
+            for name in created:
+                ds = ctx.stream_of(name) or {}
+                stream = ds.get("name")
+                if (isinstance(stream, str) and stream.startswith("elastic-cloud-logs-")
+                        and stream in contrib and ctx.ilm_policy_of(name) == "elastic-cloud-logs"):
+                    cloud.add(stream)
+    extra = T("ech.retention") if cloud else ""
+    finding = Finding(
         "COST-004", CAT, Severity.WARNING if warn else Severity.INFO, T("rules.cost.r_ingest_headroom.01"),
         observed=T("rules.cost.r_ingest_headroom.02") % (
             fmt_bytes(daily), span / DAY_MS, ", ".join(sorted(landing)), nodes, fmt_bytes(head),
-            days if days is not None else 0, stay_share * 100),
+            days if days is not None else 0, stay_share * 100) + extra,
         impact=T("rules.cost.r_ingest_headroom.03"),
-        recommend=T("rules.cost.r_ingest_headroom.04"),
-        evidence=table([T("rules.cost.r_ingest_headroom.05"), T("rules.cost.r_ingest_headroom.06")], top),
-        refs=[D_TIERS], source="settings.json / indices_stats.json / nodes_stats.json")]
+        recommend=(T("ech.retain") if cloud else "") + T("rules.cost.r_ingest_headroom.04"),
+        evidence=table([T("rules.cost.r_ingest_headroom.05"), T("rules.cost.r_ingest_headroom.06"), T("ech.share")], top),
+        refs=[D_TIERS], source="settings.json / indices_stats.json / nodes_stats.json / commercial/data_stream.json / commercial/ilm_explain.json / commercial/ilm_policies.json")
+    # Do not chart an incomplete capacity denominator as measured free space.
+    if (all(n.fs_total and n.fs_avail is not None and ctx.watermark_used_pct("high", n.fs_total)
+            for n in ctx.data_nodes if tiers.get(n.name) in landing) and days is not None):
+        name, part = contrib.most_common(1)[0]
+        finding.chart = dict(rate=daily, days=days, head=head, window=span / DAY_MS,
+                             name=name, share=part / window_bytes, tiers=sorted(landing))
+    return [finding]
 
 
 DS_TYPES = ("logs", "metrics", "traces", "synthetics")

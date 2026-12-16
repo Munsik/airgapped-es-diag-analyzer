@@ -10,6 +10,7 @@ Unlike the analysis report, it follows these rules:
 from .. import bottleneck as btl
 from ..i18n import T, N_, all_T
 from ..model import Severity
+from ..references import ARCHIVE, references
 from ..util import truncate
 
 # Evidence columns that carry raw text (log lines, thread names, stacks). They are dropped from the summary.
@@ -59,9 +60,22 @@ def _evidence(masker, ev):
 
 def render(result, masker, level, tool_version):
     """Summary as a Markdown string. Raises MaskLeak if an identifier survives masking."""
-    f = result.facts()
+    f = result.display_facts()
     c = result.counts
     mtext = masker.text
+    # Only allow destinations generated from the static registry. A URL path
+    # such as /reference/ may itself contain a customer's index name.
+    allowed = {url for _, url in references([], result.ctx.versions.minors, [("", u) for u in ARCHIVE])}
+    links = {}
+
+    def docs(item):
+        refs = []
+        for title, url in item.refs:
+            if url in allowed:
+                key = links.setdefault(url, "esdoc-%d" % (len(links) + 1))
+                refs.append("[%s][%s]" % (_cell(masker, title), key))
+        return " · ".join(refs)
+
     md = []
     md.append(T("report.handoff.render.01"))
     md.append("")
@@ -84,6 +98,11 @@ def render(result, masker, level, tool_version):
     else:
         md.append(T("report.handoff.render.13")
                   % level)
+    md.append("")
+    md.extend("> " + line + "  " for line in result.scope_lines())
+    for item in result.findings:
+        if item.id == "VER-001":
+            md.append("> VER-001 · " + docs(item))
     md.append("")
 
     md.append(T("report.handoff.render.14"))
@@ -128,6 +147,8 @@ def render(result, masker, level, tool_version):
             md.append(T("report.handoff.render.20") % (fd.basis or "-"))
             if fd.source:
                 md.append(T("report.handoff.render.21") % _cell(masker, fd.source))
+            for item in [fd] + list(rel):
+                md.append("- `%s` · %s" % (item.id, docs(item)))
             md.extend(_evidence(masker, fd.evidence))
             md.append("")
 
@@ -158,7 +179,7 @@ def render(result, masker, level, tool_version):
         md.append("| --- | --- | --- |")
         for fd in info:
             md.append("| %s | %s | %s |" % (fd.id, _cell(masker, fd.title),
-                                            _cell(masker, truncate(fd.observed, 120))))
+                                            _cell(masker, truncate(fd.observed, 120)) + " · " + docs(fd)))
         md.append("")
 
     sk = getattr(result.ctx, "skipped_rules", [])
@@ -190,4 +211,5 @@ def render(result, masker, level, tool_version):
     leaks = masker.leaks(out)
     if leaks:
         raise MaskLeak(leaks)
-    return out
+    # All bundle-derived text has been scanned, including the visible link labels.
+    return out + "\n" + "".join("[%s]: %s\n" % (key, url) for url, key in links.items())

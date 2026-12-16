@@ -8,13 +8,17 @@
 
 | 항목 | 값 |
 | --- | --- |
-| 도구 버전 | esdoctor 0.14.3 |
-| 판정 기준 Elasticsearch 버전 | 9.5 |
-| 공식 문서 대조 시점 | 2026-10 |
-| 실번들 검증 | 9.4.4 (ECH, 3노드 단일 tier) / 9.5.3 (ECH, 14노드 hot·warm·cold·frozen) — api 모드 |
+| 도구 버전 | esdoctor 0.15.0 |
+| 판정 기준 Elasticsearch 버전 | 9.6 |
+| 공식 문서 대조 시점 | 2026-12 |
+| 실번들 검증 | 9.4.4 (ECH, 3노드 단일 tier) / 9.5.3 (ECH, 14노드 hot·warm·cold·frozen) — api 모드 / 9.6.0 (ECH, API) |
 | 현장 실행 확인 | 9.5.3 다중 tier 번들로 오탐·미탐 교정, 파일·필드 구조 대조, 대형 번들(cluster_state 190MB·mapping 178MB) 메모리 검증 |
-| 검증된 수집 모드 | api 모드만 검증 — local / remote 모드(서버 로그·OS 명령 결과 포함)는 확인이 필요할 수 있음 |
+| 검증된 수집 모드 | API 및 단일 노드 local 실번들로 확인했습니다. 9.6.0 ECH는 API 모드만 확인했습니다. remote와 다중 노드 local은 미검증입니다. |
 | 지원 최소 버전 | 8.0 (미만은 해당 버전에 존재하는 API 범위에서만 동작) |
+
+공식 링크는 API와 제품 동작의 근거입니다. 도구의 임계값, 조치 우선순위, 심각도는 자체 판단입니다.
+
+VER-001 · [8.19 · setup upgrade](https://www.elastic.co/guide/en/elasticsearch/reference/8.19/setup-upgrade.html) · [8.19 · rolling upgrades](https://www.elastic.co/guide/en/elasticsearch/reference/8.19/rolling-upgrades.html) · [9.x · Versioning and availability](https://www.elastic.co/docs/get-started/versioning-availability) · [9.x · Upgrade Elasticsearch](https://www.elastic.co/docs/deploy-manage/upgrade/deployment-or-cluster/elasticsearch)
 
 ### 버전별 판정 분기
 
@@ -25,13 +29,18 @@
 | 8.5 | DISK-* | 디스크 워터마크 max_headroom(200/150/100GB) 적용 |
 | 8.8 | IDX-015 | index.translog.flush_threshold_size 기본값 10GB(이전 512MB) |
 | 8.14 | VEC-002 | dense_vector index_options 미지정 시 int8_hnsw 기본(양자화) |
+| 8.16 | SYS-001 | mmap 권장 vm.max_map_count가 262144에서 1048576으로 바뀝니다. 부트스트랩 최솟값은 262144입니다. |
 | 8.16 | SET-001 | cluster.routing.allocation.allow_rebalance 기본값이 always(이전 또는 balanced allocator 는 indices_all_active) |
+| 9.0 | SET-004 | search 큐 기본값은 1000에서 계산한 풀 크기의 1000배로 변경됩니다. |
 | 9.0 | IDX-013 | logs-*-* data stream 에 logsdb 자동 적용(새 data stream 만) |
 | 9.1 | VEC-002 | 384차원 이상 float 벡터는 bbq_hnsw 가 기본 |
 | 9.2 | VEC-003 | index.mapping.exclude_source_vectors 기본 적용 |
+| 9.2 | SET-004 | write 큐 기본값은 10000에서 max(10000, 750 × 할당 CPU 수)로 변경됩니다. |
+| 9.3 | MAP-006, SET-006 | nested 필드 한도는 인덱스 생성 ID 기준입니다. 9050000 이상 100, 이전 50이며 확정할 수 없으면 비교를 보류합니다. |
 | 9.5 | SET-006, DISK-006, DISK-007, IDX-013, PERF-008, OPS-007 | merge policy 기본값 변경(segments_per_tier 8, floor_segment 16mb, max_merge_at_once 16). columnar·logsdb_columnar 모드는 best_compression 과 synthetic _source 가 기본, vectordb_document 는 index.store.preload 를 스스로 설정, 모니터링 플러그인 수집은 10.0 제거 예고 |
+| 9.6 | ILM-003, ILM-010, ING-003, IDX-016, SNP-008, LOG-001, COST-004, OVS-002 | lookup 제외, 최소 수명 주기, ingest pipeline 개수 및 지원 중단 예정 설정을 확인합니다. PEK 로그는 9.6.0과 9.5.9 수정 전의 9.5.x에서 확인합니다. |
 
-분석 대상이 기준 버전보다 새로우면 리포트에 `VER-001` 이 표시됩니다.
+버전 정보가 부족하거나 혼재할 때, Serverless 또는 8.0~8.19와 9.0~9.6 범위 밖이면 VER-001로 권고를 제한합니다. 목록에는 8.19를 예시로 표시하며 실제 보고서에서는 해당 8.x 마이너 문서 또는 9.x 통합 문서를 연결합니다.
 
 ## 판정 근거 구분
 
@@ -56,7 +65,7 @@
 - [공식 가이드 기준 (설정 · 샤드 · 성능 · 디스크 · 벡터)](#공식-가이드-기준-설정-샤드-성능-디스크-벡터) — 25개 룰
 - [핫스팟 · 밸런싱](#핫스팟-밸런싱) — 7개 룰
 - [스토리지 비용](#스토리지-비용) — 6개 룰
-- [운영 · 보안](#운영-보안) — 9개 룰
+- [운영 · 보안](#운영-보안) — 13개 룰
 - [매핑 · ILM 정책 · 클러스터 조정 · 세부 통계](#매핑-ilm-정책-클러스터-조정-세부-통계) — 18개 룰
 - [런타임 (hot threads · 로그)](#런타임-hot-threads-로그) — 2개 룰
 - [OS 설정 (local/remote 모드 syscalls/)](#os-설정-localremote-모드-syscalls) — 1개 룰
@@ -75,7 +84,7 @@
 | 가능 심각도 | 치명, 주의, 정상 |
 | 필요 입력 | (cluster_health.json) |
 | 근거 파일 | cluster_health.json |
-| 참고 문서 | [샤드 할당 문제 해결](https://www.elastic.co/docs/troubleshoot/elasticsearch/diagnose-unassigned-shards) |
+| 참고 문서 | [8.19 · cluster health](https://www.elastic.co/guide/en/elasticsearch/reference/8.19/cluster-health.html)<br>[8.19 · cluster allocation explain](https://www.elastic.co/guide/en/elasticsearch/reference/8.19/cluster-allocation-explain.html)<br>[9.x · Get the cluster health status](https://www.elastic.co/docs/api/elasticsearch/v9/operation/operation-cluster-health)<br>[9.x · 샤드 할당 문제 해결](https://www.elastic.co/docs/troubleshoot/elasticsearch/diagnose-unassigned-shards) |
 
 **판정 로직**
 
@@ -92,7 +101,7 @@ cluster_health.status 를 그대로 판정. red → 치명, yellow → 주의, g
 | 임계값 | `top_n` = 15 — [도구] 근거 표 최대 행 수 |
 | 필요 입력 | (indices.json 또는 shards.json 또는 cat_shards.txt) |
 | 근거 파일 | allocation_explain.json / indices.json / shards.json |
-| 참고 문서 | [샤드 할당 문제 해결](https://www.elastic.co/docs/troubleshoot/elasticsearch/diagnose-unassigned-shards) |
+| 참고 문서 | [8.19 · cluster allocation explain](https://www.elastic.co/guide/en/elasticsearch/reference/8.19/cluster-allocation-explain.html)<br>[9.x · Explain the shard allocations](https://www.elastic.co/docs/api/elasticsearch/v9/operation/operation-cluster-allocation-explain)<br>[9.x · 샤드 할당 문제 해결](https://www.elastic.co/docs/troubleshoot/elasticsearch/diagnose-unassigned-shards) |
 
 **판정 로직**
 
@@ -108,6 +117,7 @@ cluster_health.status 를 그대로 판정. red → 치명, yellow → 주의, g
 | 가능 심각도 | 치명, 주의, 참고, 정상 |
 | 필요 입력 | (internal_health.json) |
 | 근거 파일 | internal_health.json |
+| 참고 문서 | [8.19 · health api](https://www.elastic.co/guide/en/elasticsearch/reference/8.19/health-api.html)<br>[9.x · Get the cluster health](https://www.elastic.co/docs/api/elasticsearch/v9/operation/operation-health-report) |
 
 **판정 로직**
 
@@ -123,6 +133,7 @@ Health API(_health_report) 지표를 그대로 전달한다. red 가 하나라�
 | 임계값 | `max_task_wait_ms_warn` = 30,000 — [도구]<br>`pending_tasks_crit` = 100 — [도구]<br>`pending_tasks_warn` = 10 — [도구]<br>`top_n` = 15 — [도구] 근거 표 최대 행 수 |
 | 필요 입력 | (cluster_health.json) |
 | 근거 파일 | cluster_health.json / cluster_pending_tasks.json |
+| 참고 문서 | [8.19 · cluster pending](https://www.elastic.co/guide/en/elasticsearch/reference/8.19/cluster-pending.html)<br>[9.x · Get the pending cluster tasks](https://www.elastic.co/docs/api/elasticsearch/v9/operation/operation-cluster-pending-tasks) |
 
 **판정 로직**
 
@@ -139,6 +150,7 @@ Health API(_health_report) 지표를 그대로 전달한다. red 가 하나라�
 | 임계값 | `dedicated_master_data_nodes` = 10 — [도구] 현장 기준: 전용 마스터가 필요해지는 데이터 노드 수 |
 | 필요 입력 | (nodes.json) |
 | 근거 파일 | nodes.json |
+| 참고 문서 | [8.19 · modules node](https://www.elastic.co/guide/en/elasticsearch/reference/8.19/modules-node.html)<br>[8.19 · modules discovery quorums](https://www.elastic.co/guide/en/elasticsearch/reference/8.19/modules-discovery-quorums.html)<br>[9.x · Node settings](https://www.elastic.co/docs/reference/elasticsearch/configuration-reference/node-settings)<br>[9.x · Quorum-based decision making](https://www.elastic.co/docs/deploy-manage/distributed-architecture/discovery-cluster-formation/modules-discovery-quorums) |
 
 **판정 로직**
 
@@ -157,6 +169,7 @@ Health API(_health_report) 지표를 그대로 전달한다. red 가 하나라�
 | 임계값 | `eol_major_below` = 8 — [도구] 이 메이저 미만은 구버전 경고 |
 | 필요 입력 | (nodes.json) |
 | 근거 파일 | nodes.json / version.json |
+| 참고 문서 | [8.19 · cluster nodes info](https://www.elastic.co/guide/en/elasticsearch/reference/8.19/cluster-nodes-info.html)<br>[8.19 · rolling upgrades](https://www.elastic.co/guide/en/elasticsearch/reference/8.19/rolling-upgrades.html)<br>[8.19 · setup upgrade](https://www.elastic.co/guide/en/elasticsearch/reference/8.19/setup-upgrade.html)<br>[9.x · Get node information](https://www.elastic.co/docs/api/elasticsearch/v9/operation/operation-nodes-info)<br>[9.x · Upgrade Elasticsearch](https://www.elastic.co/docs/deploy-manage/upgrade/deployment-or-cluster/elasticsearch)<br>[9.x · Versioning and availability](https://www.elastic.co/docs/get-started/versioning-availability) |
 
 **판정 로직**
 
@@ -172,6 +185,7 @@ Health API(_health_report) 지표를 그대로 전달한다. red 가 하나라�
 | 가능 심각도 | 주의, 참고 |
 | 필요 입력 | (cluster_settings.json) |
 | 근거 파일 | cluster_settings.json |
+| 참고 문서 | [8.19 · cluster update settings](https://www.elastic.co/guide/en/elasticsearch/reference/8.19/cluster-update-settings.html)<br>[8.19 · index management settings](https://www.elastic.co/guide/en/elasticsearch/reference/8.19/index-management-settings.html)<br>[9.x · Update the cluster settings](https://www.elastic.co/docs/api/elasticsearch/v9/operation/operation-cluster-put-settings)<br>[9.x · Edit Elastic Stack settings](https://www.elastic.co/docs/deploy-manage/deploy/elastic-cloud/edit-stack-settings)<br>[9.x · Index management settings](https://www.elastic.co/docs/reference/elasticsearch/configuration-reference/index-management-settings) |
 
 **판정 로직**
 
@@ -188,7 +202,7 @@ allocation.enable != all → 치명, rebalance.enable != all → 주의, disk.th
 | 임계값 | `max_shards_per_node_crit_pct` = 95 — [도구] cluster.max_shards_per_node 대비 치명이 되는 사용률<br>`max_shards_per_node_headroom_pct_warn` = 80 — [도구] cluster.max_shards_per_node 대비 사용률 |
 | 필요 입력 | (cluster_settings.json) 그리고 (cluster_health.json) 그리고 (nodes.json) |
 | 근거 파일 | cluster_health.json / cluster_settings.json |
-| 참고 문서 | [샤드 사이징 가이드](https://www.elastic.co/docs/deploy-manage/production-guidance/optimize-performance/size-shards) |
+| 참고 문서 | [8.19 · misc cluster settings](https://www.elastic.co/guide/en/elasticsearch/reference/8.19/misc-cluster-settings.html)<br>[8.19 · size your shards](https://www.elastic.co/guide/en/elasticsearch/reference/8.19/size-your-shards.html)<br>[9.x · Miscellaneous cluster settings](https://www.elastic.co/docs/reference/elasticsearch/configuration-reference/miscellaneous-cluster-settings)<br>[9.x · 샤드 사이징 가이드](https://www.elastic.co/docs/deploy-manage/production-guidance/optimize-performance/size-shards) |
 
 **판정 로직**
 
@@ -210,6 +224,7 @@ allocation.enable != all → 치명, rebalance.enable != all → 주의, disk.th
 | 임계값 | `top_n` = 15 — [도구] 근거 표 최대 행 수 |
 | 필요 입력 | (dangling_indices.json) |
 | 근거 파일 | dangling_indices.json |
+| 참고 문서 | [8.19 · dangling indices list](https://www.elastic.co/guide/en/elasticsearch/reference/8.19/dangling-indices-list.html)<br>[9.x · Get the dangling indices](https://www.elastic.co/docs/api/elasticsearch/v9/operation/operation-dangling-indices-list-dangling-indices) |
 
 **판정 로직**
 
@@ -225,6 +240,7 @@ dangling 인덱스가 1개 이상이면 주의.
 | 임계값 | `long_running_task_ms_high` = 3,600,000 — [도구] 1시간: 장시간 task 를 주의로 올리는 기준<br>`long_running_task_ms_warn` = 300,000 — [도구] 5분<br>`monitoring_task_ms_info` = 86,400,000 — [도구] 24시간: 모니터링·내부 task 는 이 시간을 넘을 때만 보고<br>`top_n` = 15 — [도구] 근거 표 최대 행 수 |
 | 필요 입력 | (tasks.json) |
 | 근거 파일 | tasks.json |
+| 참고 문서 | [8.19 · tasks](https://www.elastic.co/guide/en/elasticsearch/reference/8.19/tasks.html)<br>[9.x · Get all tasks](https://www.elastic.co/docs/api/elasticsearch/v9/operation/operation-tasks-list) |
 
 **판정 로직**
 
@@ -245,6 +261,7 @@ dangling 인덱스가 1개 이상이면 주의.
 | 가능 심각도 | 주의 |
 | 필요 입력 | (nodes.json) 그리고 (cluster_settings.json) |
 | 근거 파일 | cluster_settings.json / nodes.json / nodes.json |
+| 참고 문서 | [8.19 · modules cluster](https://www.elastic.co/guide/en/elasticsearch/reference/8.19/modules-cluster.html)<br>[9.x · Cluster-level shard allocation and routing settings](https://www.elastic.co/docs/reference/elasticsearch/configuration-reference/cluster-level-shard-allocation-routing-settings) |
 
 **판정 로직**
 
@@ -263,6 +280,7 @@ settings 에도, 어느 노드의 elasticsearch.yml 에도 없음 → 주의(CLU
 | 임계값 | `top_n` = 15 — [도구] 근거 표 최대 행 수 |
 | 필요 입력 | (recovery.json) |
 | 근거 파일 | recovery.json |
+| 참고 문서 | [8.19 · recovery](https://www.elastic.co/guide/en/elasticsearch/reference/8.19/recovery.html)<br>[9.x · Index recovery settings](https://www.elastic.co/docs/reference/elasticsearch/configuration-reference/index-recovery-settings) |
 
 **판정 로직**
 
@@ -280,6 +298,7 @@ recovery.json 에서 stage != DONE 인 샤드가 있으면 참고.
 | 가능 심각도 | 참고, 정상 |
 | 필요 입력 | (cluster_settings.json) |
 | 근거 파일 | cluster_settings.json |
+| 참고 문서 | [8.19 · cluster update settings](https://www.elastic.co/guide/en/elasticsearch/reference/8.19/cluster-update-settings.html)<br>[9.x · Update the cluster settings](https://www.elastic.co/docs/api/elasticsearch/v9/operation/operation-cluster-put-settings) |
 
 **판정 로직**
 
@@ -300,6 +319,7 @@ persistent / transient 에 명시된 모든 클러스터 설정을 공식 기본
 | 임계값 | `top_n` = 15 — [도구] 근거 표 최대 행 수 |
 | 필요 입력 | (cluster_settings.json) 그리고 (nodes.json) |
 | 근거 파일 | nodes.json / cluster_settings.json |
+| 참고 문서 | [8.19 · cluster update settings](https://www.elastic.co/guide/en/elasticsearch/reference/8.19/cluster-update-settings.html)<br>[9.x · Update the cluster settings](https://www.elastic.co/docs/api/elasticsearch/v9/operation/operation-cluster-put-settings) |
 
 **판정 로직**
 
@@ -317,6 +337,7 @@ yml 값은 무시된다(참고). yml 을 고쳐도 반영되지 않는 상황을
 | 가능 심각도 | 참고 |
 | 필요 입력 | (nodes.json) |
 | 근거 파일 | nodes.json |
+| 참고 문서 | [8.19 · cluster nodes info](https://www.elastic.co/guide/en/elasticsearch/reference/8.19/cluster-nodes-info.html)<br>[9.x · Get node information](https://www.elastic.co/docs/api/elasticsearch/v9/operation/operation-nodes-info) |
 
 **판정 로직**
 
@@ -338,6 +359,7 @@ static 설정은 모든 대상 노드의 yml 수정과 재기동이 필요하다
 | 임계값 | `top_n` = 15 — [도구] 근거 표 최대 행 수 |
 | 필요 입력 | (nodes.json) |
 | 근거 파일 | nodes.json |
+| 참고 문서 | [8.19 · cluster nodes info](https://www.elastic.co/guide/en/elasticsearch/reference/8.19/cluster-nodes-info.html)<br>[9.x · Get node information](https://www.elastic.co/docs/api/elasticsearch/v9/operation/operation-nodes-info) |
 
 **판정 로직**
 
@@ -357,6 +379,7 @@ tier 사이에서 다른 것이 정상이다. 일부 노드에만 있는 설정�
 | 가능 심각도 | 참고 |
 | 필요 입력 | (settings.json) |
 | 근거 파일 | settings.json |
+| 참고 문서 | [8.19 · indices get settings](https://www.elastic.co/guide/en/elasticsearch/reference/8.19/indices-get-settings.html)<br>[9.x · Get index settings](https://www.elastic.co/docs/api/elasticsearch/v9/operation/operation-indices-get-settings) |
 
 **판정 로직**
 
@@ -380,7 +403,7 @@ tier preference 등)는 등록 대상이 아니므로 자연히 제외된다. �
 | 임계값 | `heap_used_pct_crit` = 85 — [공식] 조치가 필요한 JVM memory pressure(high JVM memory pressure 가이드)<br>`heap_used_pct_warn` = 75 — [공식] Elastic Cloud 가 빨간색으로 표시하는 JVM memory pressure(old gen 사용량 / 최대) |
 | 필요 입력 | (nodes_stats.json) |
 | 근거 파일 | nodes_stats.json |
-| 참고 문서 | [JVM 설정(heap 크기)](https://www.elastic.co/docs/reference/elasticsearch/jvm-settings) |
+| 참고 문서 | [8.19 · cluster nodes stats](https://www.elastic.co/guide/en/elasticsearch/reference/8.19/cluster-nodes-stats.html)<br>[8.19 · jvm options](https://www.elastic.co/guide/en/elasticsearch/reference/8.19/jvm-options.html)<br>[9.x · Get node statistics](https://www.elastic.co/docs/api/elasticsearch/v9/operation/operation-nodes-stats)<br>[9.x · JVM 설정(heap 크기)](https://www.elastic.co/docs/reference/elasticsearch/jvm-settings) |
 
 **판정 로직**
 
@@ -400,7 +423,7 @@ memory pressure 를 빨간색으로 표시하는 수준) → 주의, 그 외 정
 | 임계값 | `heap_max_bytes_crit` = 30GiB — [공식] compressed oops 경계는 약 30GB 까지 가능(JVM 플래그가 없을 때만 사용)<br>`heap_oops_safe_bytes` = 26GiB — [공식] 대부분의 시스템에서 26GB 는 안전(JVM 플래그가 없을 때만 사용)<br>`heap_vs_ram_pct_warn` = 50 — [공식] heap <= 전체 메모리의 50%<br>`heap_vs_ram_tolerance_pct` = 2 — [도구] 반올림·adjusted_total 오차 허용 |
 | 필요 입력 | (nodes.json) 그리고 (nodes_stats.json) |
 | 근거 파일 | nodes.json / nodes.json / nodes_stats.json |
-| 참고 문서 | [JVM 설정(heap 크기)](https://www.elastic.co/docs/reference/elasticsearch/jvm-settings) |
+| 참고 문서 | [8.19 · jvm options](https://www.elastic.co/guide/en/elasticsearch/reference/8.19/jvm-options.html)<br>[9.x · JVM settings](https://www.elastic.co/docs/reference/elasticsearch/jvm-settings) |
 
 **판정 로직**
 
@@ -423,6 +446,7 @@ heap_max / os.mem.adjusted_total > heap_vs_ram_pct_warn + heap_vs_ram_tolerance_
 | 임계값 | `old_gc_per_hour_crit` = 30 — [도구] 시간당 old GC 횟수<br>`old_gc_per_hour_warn` = 6 — [도구] 시간당 old GC 횟수<br>`old_gc_time_ratio_crit` = 0.05 — [도구] old GC 누적 시간 / uptime<br>`old_gc_time_ratio_warn` = 0.02 — [도구] old GC 누적 시간 / uptime<br>`young_gc_time_ratio_warn` = 0.05 — [도구] young GC 누적 시간 / uptime |
 | 필요 입력 | (nodes_stats.json) |
 | 근거 파일 | nodes_stats.json |
+| 참고 문서 | [8.19 · cluster nodes stats](https://www.elastic.co/guide/en/elasticsearch/reference/8.19/cluster-nodes-stats.html)<br>[9.x · Get node statistics](https://www.elastic.co/docs/api/elasticsearch/v9/operation/operation-nodes-stats) |
 
 **판정 로직**
 
@@ -434,15 +458,16 @@ old 비중 = old collection_time / uptime, 시간당 old GC = old count / uptime
 | --- | --- |
 | 함수 | `nodes.r_os` |
 | 판정 항목 | OS-001 CPU load 높음 / OS-002 Swap 활성화 / OS-003 컨테이너 CPU throttling 발생 / OS-004 파일 디스크립터 사용률 높음 / OS-005 bootstrap.memory_lock 미적용 / OS-006 최근 재기동된 노드 존재 / OS-007 대부분의 노드가 최근 재시작함 |
-| 근거 구분 | 공식 기준 / 도구 판단 |
+| 근거 구분 | 공식 기준 / 도구 판단 / 사실 보고 |
 | 가능 심각도 | 치명, 주의, 참고 |
 | 임계값 | `cgroup_throttle_ratio_crit` = 0.05 — [도구] throttled / elapsed periods<br>`cgroup_throttle_ratio_warn` = 0.01 — [도구] throttled / elapsed periods<br>`fd_used_pct_warn` = 70 — [도구] 열린 파일 / 최대(공식 최소 한도는 65,535)<br>`load_host_cpu_pct_max` = 50 — [도구] 이 CPU% 미만인 컨테이너 노드는 load average 로 판정하지 않음(호스트 값이므로)<br>`load_per_cpu_crit` = 1.5 — [도구] load15 / CPU 코어<br>`load_per_cpu_warn` = 1.0 — [도구] load15 / CPU 코어<br>`restart_share_warn` = 0.5 — [도구] uptime_short_hours 안에 재시작한 노드 비율<br>`uptime_short_hours` = 6 — [도구] 최근 재기동 판단 |
 | 필요 입력 | (nodes_stats.json) |
 | 근거 파일 | nodes.json / nodes_stats.json |
+| 참고 문서 | [8.19 · cluster nodes stats](https://www.elastic.co/guide/en/elasticsearch/reference/8.19/cluster-nodes-stats.html)<br>[9.x · Get node statistics](https://www.elastic.co/docs/api/elasticsearch/v9/operation/operation-nodes-stats)<br>[9.x · Edit Elastic Stack settings](https://www.elastic.co/docs/deploy-manage/deploy/elastic-cloud/edit-stack-settings)<br>[9.x · Cloud performance metrics](https://www.elastic.co/docs/troubleshoot/monitoring/performance) |
 
 **판정 로직**
 
-load15 / available_processors >= load_per_cpu_crit → 치명, >= warn → 주의(OS-001, 두 구간의 노드를 모두 표시). 컨테이너 노드(Elastic Cloud / ECE / ECK, 또는 cgroup CPU quota 나 memory limit 이 있음)에서 cpu% 가 load_host_cpu_pct_max 미만이면 판정하지 않는다. 컨테이너 안의 load average 는 호스트 값일 수 있으므로 참고로 표시한다. Linux 의 load average 는 디스크 대기 프로세스도 세므로, CPU 가 낮은데 load 가 높으면 대개 스토리지 문제다. swap_total > 0 이고 mlockall 이 true 가 아님 → 주의(OS-002). cgroup throttled / elapsed_periods >= cgroup_throttle_ratio_crit 이고 수집 시점 cpu% >= load_host_cpu_pct_max → 치명, 그 외 >= warn → 주의(OS-003, 카운터는 컨테이너 시작 이후 누적값). open_fd / max_fd >= fd_used_pct_warn → 주의(OS-004). mlockall=false 이고 swap 없음 → 참고(OS-005). uptime < uptime_short_hours → 주의(OS-006). uptime_short_hours 안에 재시작한 노드가 restart_share_warn 이상 → 주의(OS-007): 누적 카운터(GC, rejection, 캐시, 지연 평균)가 짧은 기간만 반영한다.
+load15 / available_processors >= load_per_cpu_crit → 치명, >= warn → 주의(OS-001, 두 구간의 노드를 모두 표시). 컨테이너 노드(Elastic Cloud / ECE / ECK, 또는 cgroup CPU quota 나 memory limit 이 있음)에서 cpu% 가 load_host_cpu_pct_max 미만이면 판정하지 않는다. 컨테이너 안의 load average 는 호스트 값일 수 있으므로 참고로 표시한다. Linux 의 load average 는 디스크 대기 프로세스도 세므로, CPU 가 낮은데 load 가 높으면 대개 스토리지 문제다. swap_total > 0 이고 mlockall 이 true 가 아님 → 주의, ECH/ECE 관리형 호스트는 참고(OS-002). cgroup throttled / elapsed_periods >= cgroup_throttle_ratio_crit 이고 수집 시점 cpu% >= load_host_cpu_pct_max → 치명, 그 외 >= warn → 주의(OS-003, 카운터는 컨테이너 시작 이후 누적값). open_fd / max_fd >= fd_used_pct_warn → 주의(OS-004). mlockall=false 이고 swap 없음 → 참고(OS-005). uptime < uptime_short_hours → 주의(OS-006). uptime_short_hours 안에 재시작한 노드가 restart_share_warn 이상 → 주의(OS-007): 누적 카운터(GC, rejection, 캐시, 지연 평균)가 짧은 기간만 반영한다.
 
 ### DISK-001, DISK-002, DISK-003, DISK-004, DISK-005 — 디스크 flood stage 초과
 
@@ -455,7 +480,7 @@ load15 / available_processors >= load_per_cpu_crit → 치명, >= warn → 주�
 | 임계값 | `disk_imbalance_pct_warn` = 15 — [도구] 노드 간 디스크 사용률 편차(%p)<br>`disk_low_margin_pct` = 10 — [도구] 실효 low 워터마크까지 남은 %p |
 | 필요 입력 | (nodes_stats.json) |
 | 근거 파일 | nodes_stats.json |
-| 참고 문서 | [디스크 기반 샤드 할당(워터마크)](https://www.elastic.co/docs/reference/elasticsearch/configuration-reference/cluster-level-shard-allocation-routing-settings) |
+| 참고 문서 | [8.19 · modules cluster](https://www.elastic.co/guide/en/elasticsearch/reference/8.19/modules-cluster.html)<br>[9.x · Cluster-level shard allocation and routing settings](https://www.elastic.co/docs/reference/elasticsearch/configuration-reference/cluster-level-shard-allocation-routing-settings) |
 
 **판정 로직**
 
@@ -472,7 +497,7 @@ load15 / available_processors >= load_per_cpu_crit → 치명, >= warn → 주�
 | 임계값 | `rejected_crit` = 1,000 — [도구] 누적 rejection 합계<br>`top_n` = 15 — [도구] 근거 표 최대 행 수 |
 | 필요 입력 | (nodes_stats.json) |
 | 근거 파일 | nodes_stats.json |
-| 참고 문서 | [스레드풀과 rejection](https://www.elastic.co/docs/reference/elasticsearch/configuration-reference/thread-pool-settings) |
+| 참고 문서 | [8.19 · modules threadpool](https://www.elastic.co/guide/en/elasticsearch/reference/8.19/modules-threadpool.html)<br>[9.x · Thread pool settings](https://www.elastic.co/docs/reference/elasticsearch/configuration-reference/thread-pool-settings) |
 
 **판정 로직**
 
@@ -489,6 +514,7 @@ load15 / available_processors >= load_per_cpu_crit → 치명, >= warn → 주�
 | 임계값 | `breaker_tripped_warn` = 1 — [도구] breaker 발동 횟수(1 = 이력 존재)<br>`breaker_used_pct_warn` = 70 — 높은 사용으로 보는 circuit breaker 추정 크기 / 한도(%) (request, fielddata, in_flight_requests 등)<br>`heap_used_pct_crit` = 85 — [공식] 조치가 필요한 JVM memory pressure(high JVM memory pressure 가이드) |
 | 필요 입력 | (nodes_stats.json) |
 | 근거 파일 | nodes_stats.json |
+| 참고 문서 | [8.19 · circuit breaker](https://www.elastic.co/guide/en/elasticsearch/reference/8.19/circuit-breaker.html)<br>[9.x · Circuit breaker settings](https://www.elastic.co/docs/reference/elasticsearch/configuration-reference/circuit-breaker-settings) |
 
 **판정 로직**
 
@@ -509,6 +535,7 @@ JVM memory pressure 가 heap_used_pct_crit 이상일 때만 치명이다.
 | 가능 심각도 | 주의 |
 | 필요 입력 | (nodes_stats.json) |
 | 근거 파일 | nodes_stats.json |
+| 참고 문서 | [8.19 · index modules indexing pressure](https://www.elastic.co/guide/en/elasticsearch/reference/8.19/index-modules-indexing-pressure.html)<br>[9.x · Indexing pressure settings](https://www.elastic.co/docs/reference/elasticsearch/index-settings/pressure) |
 
 **판정 로직**
 
@@ -528,6 +555,7 @@ indexing_pressure.memory.total 의 coordinating, primary, replica 거부 중 하
 | 임계값 | `fielddata_heap_pct_warn` = 10 — [도구] fielddata / heap<br>`top_n` = 15 — [도구] 근거 표 최대 행 수 |
 | 필요 입력 | (nodes_stats.json) |
 | 근거 파일 | fielddata.json / nodes_stats.json |
+| 참고 문서 | [8.19 · modules fielddata](https://www.elastic.co/guide/en/elasticsearch/reference/8.19/modules-fielddata.html)<br>[9.x · Field data cache settings](https://www.elastic.co/docs/reference/elasticsearch/configuration-reference/field-data-cache-settings) |
 
 **판정 로직**
 
@@ -543,6 +571,7 @@ indexing_pressure.memory.total 의 coordinating, primary, replica 거부 중 하
 | 임계값 | `ingest_fail_ratio_warn` = 0.01 — [도구] 파이프라인의 실패 / 처리 문서 비율<br>`ingest_failed_warn` = 1 — [도구]<br>`top_n` = 15 — [도구] 근거 표 최대 행 수 |
 | 필요 입력 | (nodes_stats.json) |
 | 근거 파일 | nodes_stats.json |
+| 참고 문서 | [8.19 · cluster nodes stats](https://www.elastic.co/guide/en/elasticsearch/reference/8.19/cluster-nodes-stats.html)<br>[9.x · Get node statistics](https://www.elastic.co/docs/api/elasticsearch/v9/operation/operation-nodes-stats) |
 
 **판정 로직**
 
@@ -564,6 +593,7 @@ ignore_failure 로 처리해도 중첩 파이프라인은 자기 실패를 센�
 | 가능 심각도 | 주의, 참고 |
 | 필요 입력 | (nodes.json) 그리고 (nodes_stats.json) |
 | 근거 파일 | nodes.json / nodes.json / nodes_stats.json |
+| 참고 문서 | [8.19 · cluster nodes info](https://www.elastic.co/guide/en/elasticsearch/reference/8.19/cluster-nodes-info.html)<br>[9.x · Get node information](https://www.elastic.co/docs/api/elasticsearch/v9/operation/operation-nodes-info) |
 
 **판정 로직**
 
@@ -581,6 +611,7 @@ tier 가 다르면 스펙이 다른 것이 정상 설계이므로 tier 간 차�
 | 가능 심각도 | 주의, 참고 |
 | 임계값 | `flush_avg_ms_info` = 800 — [도구] 현장 기준: flush 1회 평균 시간<br>`flush_avg_ms_warn` = 1,200 — [도구] 현장 기준<br>`merge_avg_ms_info` = 20,000 — [도구] 현장 기준: merge 1회 평균 시간<br>`merge_avg_ms_warn` = 40,000 — [도구] 현장 기준<br>`refresh_avg_ms_info` = 40 — [도구] 현장 기준: refresh 1회 평균 시간<br>`refresh_avg_ms_warn` = 70 — [도구] 현장 기준<br>`write_latency_min_ops` = 100 — [도구] 노드 평균을 판정하기 위한 최소 flush/refresh/merge 횟수<br>`write_node_index_share_min` = 0.1 — [도구] 노드의 index_total 이 가장 많이 색인한 노드 대비 이 비율 이상이면 색인 노드로 봄 |
 | 근거 파일 | nodes_stats.json (indices.flush / refresh / merges) |
+| 참고 문서 | [8.19 · cluster nodes stats](https://www.elastic.co/guide/en/elasticsearch/reference/8.19/cluster-nodes-stats.html)<br>[9.x · Get node statistics](https://www.elastic.co/docs/api/elasticsearch/v9/operation/operation-nodes-stats) |
 
 **판정 로직**
 
@@ -607,6 +638,7 @@ IDX-005(merge throttling), IDX-014(indexing throttle)와 함께 본다.
 | 임계값 | `search_io_cpu_pct_max` = 50 — [도구] search 풀이 바쁜데 노드 CPU 가 이보다 낮으면 대기 중인 것으로 봄<br>`search_pool_busy_share` = 0.8 — [도구] 활성 search 스레드 / 풀 크기가 이 이상이면 바쁜 것으로 봄 |
 | 필요 입력 | (nodes.json) 그리고 (nodes_stats.json) |
 | 근거 파일 | nodes.json / nodes_stats.json |
+| 참고 문서 | [8.19 · cluster nodes stats](https://www.elastic.co/guide/en/elasticsearch/reference/8.19/cluster-nodes-stats.html)<br>[9.x · Get node statistics](https://www.elastic.co/docs/api/elasticsearch/v9/operation/operation-nodes-stats) |
 
 **판정 로직**
 
@@ -630,7 +662,7 @@ frozen 전용 노드는 원래 스냅샷 저장소에서 읽도록 설계되어 
 | 임계값 | `shards_per_gb_heap_crit` = 30 — [도구] 8.3 미만 전용<br>`shards_per_gb_heap_warn` = 20 — [공식] heap 1GB당 샤드 20개(8.3 미만 전용) |
 | 필요 입력 | (indices.json 또는 shards.json 또는 cat_shards.txt) 그리고 (nodes.json) |
 | 근거 파일 | indices.json / nodes_stats.json |
-| 참고 문서 | [샤드 사이징 가이드](https://www.elastic.co/docs/deploy-manage/production-guidance/optimize-performance/size-shards) |
+| 참고 문서 | [8.19 · size your shards](https://www.elastic.co/guide/en/elasticsearch/reference/8.19/size-your-shards.html)<br>[9.x · Size your Elasticsearch shards](https://www.elastic.co/docs/deploy-manage/production-guidance/optimize-performance/size-shards) |
 
 **판정 로직**
 
@@ -638,7 +670,7 @@ frozen 전용 노드는 원래 스냅샷 저장소에서 읽도록 설계되어 
 
 'heap 1GB당 샤드 20개' 는 8.3 미만 버전의 공식 기준이다. 8.3 부터 샤드당 heap 오버헤드가 크게 줄었고(Elastic 블로그)
 공식 문서는 8.3.x 중에 이 기준을 '필드 매퍼 heap 산정(SHD-010)' 과 cluster.max_shards_per_node(CLU-015) 로 바꿨다.
-따라서 8.3 이상(또는 버전을 알 수 없을 때)에서는 판정하지 않고 현황만 표기한다. 전용 frozen
+따라서 8.3 이상에서는 판정하지 않고 현황만 표기한다. 전용 frozen
 노드는 별도 한도(cluster.max_shards_per_node.frozen) 아래 partial 마운트를 두므로 판정하지 않는다.
 
 ### SHD-006 — 같은 tier 노드 간 샤드 수 불균형
@@ -651,6 +683,7 @@ frozen 전용 노드는 원래 스냅샷 저장소에서 읽도록 설계되어 
 | 임계값 | `shard_balance_min_diff` = 10 — 같은 tier 노드 간 샤드 수 차이를 보고하는 최소 개수(SHD-006) |
 | 필요 입력 | (indices.json 또는 shards.json 또는 cat_shards.txt) |
 | 근거 파일 | indices.json / nodes.json |
+| 참고 문서 | [8.19 · modules cluster](https://www.elastic.co/guide/en/elasticsearch/reference/8.19/modules-cluster.html)<br>[9.x · Cluster-level shard allocation and routing settings](https://www.elastic.co/docs/reference/elasticsearch/configuration-reference/cluster-level-shard-allocation-routing-settings) |
 
 **판정 로직**
 
@@ -671,6 +704,7 @@ tier 마다 보관 데이터와 노드 수가 달라 tier 간 샤드 수 차이�
 | 임계값 | `top_n` = 15 — [도구] 근거 표 최대 행 수 |
 | 필요 입력 | (data_stream.json) |
 | 근거 파일 | commercial/data_stream.json |
+| 참고 문서 | [8.19 · indices get data stream](https://www.elastic.co/guide/en/elasticsearch/reference/8.19/indices-get-data-stream.html)<br>[9.x · Get data streams](https://www.elastic.co/docs/api/elasticsearch/v9/operation/operation-indices-get-data-stream) |
 
 **판정 로직**
 
@@ -685,6 +719,7 @@ data stream status 가 RED → 치명, YELLOW → 주의.
 | 가능 심각도 | 주의, 참고 |
 | 필요 입력 | (indices_stats.json) |
 | 근거 파일 | indices_stats.json |
+| 참고 문서 | [8.19 · indices stats](https://www.elastic.co/guide/en/elasticsearch/reference/8.19/indices-stats.html)<br>[9.x · Get index statistics](https://www.elastic.co/docs/api/elasticsearch/v9/operation/operation-indices-stats) |
 
 **판정 로직**
 
@@ -705,7 +740,7 @@ request cache 만 판정한다(조회 10000건 이상, 적중률 < 20% 이고 ev
 | 임계값 | `docs_rollover_overshoot_pct` = 5 — [도구] 롤오버된 샤드가 2억건을 넘어도 되는 허용치(ILM 은 poll_interval 마다 확인)<br>`shard_size_gb_crit` = 200 — [도구] 복구 시간 기준 상한<br>`shard_size_gb_warn` = 50 — [공식] 샤드 10~50GB<br>`top_n` = 15 — [도구] 근거 표 최대 행 수 |
 | 필요 입력 | (indices.json 또는 shards.json 또는 cat_shards.txt) |
 | 근거 파일 | indices.json |
-| 참고 문서 | [샤드 사이징 가이드](https://www.elastic.co/docs/deploy-manage/production-guidance/optimize-performance/size-shards) |
+| 참고 문서 | [8.19 · size your shards](https://www.elastic.co/guide/en/elasticsearch/reference/8.19/size-your-shards.html)<br>[9.x · Size your Elasticsearch shards](https://www.elastic.co/docs/deploy-manage/production-guidance/optimize-performance/size-shards) |
 
 **판정 로직**
 
@@ -723,14 +758,14 @@ indices.lifecycle.poll_interval 마다 확인되므로, 샤드가 50GB 를 조�
 | 임계값 | `small_shard_count_warn` = 50 — [도구]<br>`small_shard_mb` = 1,024 — [도구] 소형 샤드 기준<br>`small_shard_ratio_warn` = 0.5 — [도구]<br>`top_n` = 15 — [도구] 근거 표 최대 행 수 |
 | 필요 입력 | (indices.json 또는 shards.json 또는 cat_shards.txt) |
 | 근거 파일 | indices.json |
-| 참고 문서 | [샤드 사이징 가이드](https://www.elastic.co/docs/deploy-manage/production-guidance/optimize-performance/size-shards) |
+| 참고 문서 | [8.19 · size your shards](https://www.elastic.co/guide/en/elasticsearch/reference/8.19/size-your-shards.html)<br>[8.19 · index modules](https://www.elastic.co/guide/en/elasticsearch/reference/8.19/index-modules.html)<br>[9.x · Size your Elasticsearch shards](https://www.elastic.co/docs/deploy-manage/production-guidance/optimize-performance/size-shards)<br>[9.x · General index settings](https://www.elastic.co/docs/reference/elasticsearch/index-settings/index-modules) |
 
 **판정 로직**
 
 store < small_shard_mb 인 primary 중 사용자 인덱스 샤드 수 >= small_shard_count_warn 이고, 전체 primary 중 소형 비율 >= small_shard_ratio_warn → 주의. 시스템 인덱스는 사용자가 조정할 수 없어 판정 기준에서 제외.
 현재 write index(데이터 스트림, failure store, rollover alias)는 아직 채워지는 중이라 작은 것이므로
 소형으로 세지 않는다. 미할당 primary(store 크기 없음)는 건너뛴다. 근거 표는 사용자 소형 primary 를 데이터 스트림별(데이터 스트림 밖은 인덱스별)로 묶고,
-shrink·force merge 가 안 되는 searchable snapshot 마운트가 몇 개인지 함께 보여 준다.
+shrink·force merge 가 안 되는 searchable snapshot 마운트가 몇 개인지 함께 보여 준다. lookup 소형 기본 샤드는 검토 대상과 비율 판정에서 제외하고 원래 개수는 함께 표시합니다.
 
 ### IDX-001 — replica 0 인덱스 존재
 
@@ -742,12 +777,13 @@ shrink·force merge 가 안 되는 searchable snapshot 마운트가 몇 개인�
 | 임계값 | `top_n` = 15 — [도구] 근거 표 최대 행 수 |
 | 필요 입력 | (settings.json) 그리고 (indices_stats.json) |
 | 근거 파일 | settings.json / indices_stats.json |
+| 참고 문서 | [8.19 · index modules](https://www.elastic.co/guide/en/elasticsearch/reference/8.19/index-modules.html)<br>[9.x · General index settings](https://www.elastic.co/docs/reference/elasticsearch/index-settings/index-modules) |
 
 **판정 로직**
 
 사용자 인덱스 중 number_of_replicas=0 이고 auto_expand_replicas 가 없거나 0-0 이며 searchable snapshot 인덱스가 아닌 것 → 주의.
 
-data 노드가 1대면 replica 를 둘 곳이 없어 replica 0 이 green 이 되는 유일한 설정이므로 참고.
+data 노드가 1대면 replica 를 둘 곳이 없어 replica 0 이 green 이 되는 유일한 설정이므로 참고. 가용성 검토에는 lookup도 포함하고 개수를 따로 표시합니다.
 
 ### IDX-002 — replica 수가 데이터 노드 수를 초과
 
@@ -759,6 +795,7 @@ data 노드가 1대면 replica 를 둘 곳이 없어 replica 0 이 green 이 되
 | 임계값 | `top_n` = 15 — [도구] 근거 표 최대 행 수 |
 | 필요 입력 | (settings.json) 그리고 (nodes.json) |
 | 근거 파일 | settings.json |
+| 참고 문서 | [8.19 · index modules](https://www.elastic.co/guide/en/elasticsearch/reference/8.19/index-modules.html)<br>[9.x · General index settings](https://www.elastic.co/docs/reference/elasticsearch/index-settings/index-modules) |
 
 **판정 로직**
 
@@ -774,6 +811,7 @@ number_of_replicas > (데이터 노드 수 − 1) → 주의(영구 미할당). 
 | 임계값 | `deleted_docs_ratio_warn` = 0.25 — [도구]<br>`top_n` = 15 — [도구] 근거 표 최대 행 수 |
 | 필요 입력 | (indices_stats.json) |
 | 근거 파일 | indices_stats.json |
+| 참고 문서 | [8.19 · indices stats](https://www.elastic.co/guide/en/elasticsearch/reference/8.19/indices-stats.html)<br>[9.x · Get index statistics](https://www.elastic.co/docs/api/elasticsearch/v9/operation/operation-indices-stats) |
 
 **판정 로직**
 
@@ -789,6 +827,7 @@ primary store >= 1GB 인 인덱스에서 deleted / (docs + deleted) >= deleted_d
 | 임계값 | `segments_per_shard_warn` = 50 — [도구]<br>`top_n` = 15 — [도구] 근거 표 최대 행 수 |
 | 필요 입력 | (indices_stats.json) 그리고 (indices.json 또는 shards.json 또는 cat_shards.txt) |
 | 근거 파일 | indices_stats.json |
+| 참고 문서 | [8.19 · indices stats](https://www.elastic.co/guide/en/elasticsearch/reference/8.19/indices-stats.html)<br>[9.x · Get index statistics](https://www.elastic.co/docs/api/elasticsearch/v9/operation/operation-indices-stats) |
 
 **판정 로직**
 
@@ -809,6 +848,7 @@ LogByteSizeMergePolicy 를 쓴다. 이 정책은 인접 세그먼트만 합치�
 | 임계값 | `merge_throttle_ratio_warn` = 0.05 — [도구]<br>`top_n` = 15 — [도구] 근거 표 최대 행 수 |
 | 필요 입력 | (indices_stats.json) |
 | 근거 파일 | indices_stats.json |
+| 참고 문서 | [8.19 · indices stats](https://www.elastic.co/guide/en/elasticsearch/reference/8.19/indices-stats.html)<br>[9.x · Get index statistics](https://www.elastic.co/docs/api/elasticsearch/v9/operation/operation-indices-stats) |
 
 **판정 로직**
 
@@ -830,6 +870,7 @@ merge 가 쉰 시간이다. 비중이 높은 것만으로는 대개 merge 가 �
 | 임계값 | `index_latency_ms_crit` = 200 — [도구] 문서당 평균 색인 시간<br>`index_latency_ms_warn` = 50 — [도구] 문서당 평균 색인 시간<br>`min_query_total_for_latency` = 100 — [도구] 표본이 적으면 판정 제외<br>`search_latency_ms_crit` = 1,000 — [도구] 인덱스 평균 query 지연<br>`search_latency_ms_warn` = 200 — [도구] 인덱스 평균 query 지연<br>`top_n` = 15 — [도구] 근거 표 최대 행 수 |
 | 필요 입력 | (indices_stats.json) |
 | 근거 파일 | indices_stats.json |
+| 참고 문서 | [8.19 · indices stats](https://www.elastic.co/guide/en/elasticsearch/reference/8.19/indices-stats.html)<br>[9.x · Get index statistics](https://www.elastic.co/docs/api/elasticsearch/v9/operation/operation-indices-stats) |
 
 **판정 로직**
 
@@ -845,6 +886,7 @@ query_total >= min_query_total_for_latency 인 인덱스의 샤드당 평균 que
 | 임계값 | `query_failure_pct_warn` = 1 — [도구] 문제로 보는 사용자 인덱스의 query 실패 / query 수(%)(IDX-006)<br>`top_n` = 15 — [도구] 근거 표 최대 행 수 |
 | 필요 입력 | (indices_stats.json) |
 | 근거 파일 | indices_stats.json |
+| 참고 문서 | [8.19 · indices stats](https://www.elastic.co/guide/en/elasticsearch/reference/8.19/indices-stats.html)<br>[9.x · Get index statistics](https://www.elastic.co/docs/api/elasticsearch/v9/operation/operation-indices-stats) |
 
 **판정 로직**
 
@@ -871,7 +913,7 @@ query_failure 는 query 단계의 모든 예외를 세며 취소된 검색도 �
 | 임계값 | `top_n` = 15 — [도구] 근거 표 최대 행 수 |
 | 필요 입력 | (settings.json) |
 | 근거 파일 | cluster_stats.json / settings.json |
-| 참고 문서 | [매핑 폭증 방지](https://www.elastic.co/docs/manage-data/data-store/mapping) |
+| 참고 문서 | [8.19 · mapping settings limit](https://www.elastic.co/guide/en/elasticsearch/reference/8.19/mapping-settings-limit.html)<br>[8.19 · mapping](https://www.elastic.co/guide/en/elasticsearch/reference/8.19/mapping.html)<br>[9.x · Mapping limit settings](https://www.elastic.co/docs/reference/elasticsearch/index-settings/mapping-limit)<br>[9.x · 매핑 폭증 방지](https://www.elastic.co/docs/manage-data/data-store/mapping) |
 
 **판정 로직**
 
@@ -890,7 +932,7 @@ snapshot mount 는 읽기 전용이라 제외한다. cluster_stats 전체 필드
 | 임계값 | `heavy_index_docs` = 10,000,000 — [도구] 대량 색인 인덱스 기준<br>`top_n` = 15 — [도구] 근거 표 최대 행 수 |
 | 필요 입력 | (settings.json) 그리고 (indices_stats.json) |
 | 근거 파일 | settings.json / indices_stats.json |
-| 참고 문서 | [Index modules (refresh_interval, search idle)](https://www.elastic.co/docs/reference/elasticsearch/index-settings/index-modules) |
+| 참고 문서 | [8.19 · index modules](https://www.elastic.co/guide/en/elasticsearch/reference/8.19/index-modules.html)<br>[9.x · General index settings](https://www.elastic.co/docs/reference/elasticsearch/index-settings/index-modules) |
 
 **판정 로직**
 
@@ -911,6 +953,7 @@ index.search.idle.after(기본 30s) 동안 검색이 없던 샤드는 주기적 
 | 임계값 | `top_n` = 15 — [도구] 근거 표 최대 행 수 |
 | 필요 입력 | (settings.json) |
 | 근거 파일 | settings.json / alias.json / settings.json / commercial/data_stream.json / alias.json |
+| 참고 문서 | [8.19 · index modules blocks](https://www.elastic.co/guide/en/elasticsearch/reference/8.19/index-modules-blocks.html)<br>[9.x · Index blocks](https://www.elastic.co/docs/reference/elasticsearch/index-settings/index-block) |
 
 **판정 로직**
 
@@ -936,6 +979,7 @@ alias 의 멤버, is_write_index 표시가 없는 alias 의 유일한 멤버(대
 | 임계값 | `top_n` = 15 — [도구] 근거 표 최대 행 수 |
 | 필요 입력 | (settings.json) 그리고 (nodes.json) |
 | 근거 파일 | settings.json / nodes.json |
+| 참고 문서 | [8.19 · data tiers](https://www.elastic.co/guide/en/elasticsearch/reference/8.19/data-tiers.html)<br>[9.x · Elasticsearch data tiers: hot, warm, cold, and frozen storage explained](https://www.elastic.co/docs/manage-data/lifecycle/data-tiers) |
 
 **판정 로직**
 
@@ -951,7 +995,7 @@ alias 의 멤버, is_write_index 표시가 없는 alias 의 유일한 멤버(대
 | 가능 심각도 | 주의, 참고 |
 | 필요 입력 | (cluster_stats.json) |
 | 근거 파일 | cluster_stats.json |
-| 참고 문서 | [샤드 사이징 가이드](https://www.elastic.co/docs/deploy-manage/production-guidance/optimize-performance/size-shards) |
+| 참고 문서 | [8.19 · size your shards](https://www.elastic.co/guide/en/elasticsearch/reference/8.19/size-your-shards.html)<br>[9.x · Size your Elasticsearch shards](https://www.elastic.co/docs/deploy-manage/production-guidance/optimize-performance/size-shards) |
 
 **판정 로직**
 
@@ -968,6 +1012,7 @@ partial 마운트(frozen) 샤드는 store 크기가 0 으로 보고되므로 평
 | 가능 심각도 | 주의 |
 | 임계값 | `top_n` = 15 — [도구] 근거 표 최대 행 수<br>`write_shard_skew_min` = 3 — [도구] 보고할 최소 쓰기 대상 shard 차이<br>`write_shard_skew_warn` = 0.5 — [도구] tier 안 노드별 쓰기 대상 shard 의 (최대 - 최소) / 평균 |
 | 근거 파일 | indices.json / commercial/data_stream.json / alias.json / indices_stats.json |
+| 참고 문서 | [8.19 · cat shards](https://www.elastic.co/guide/en/elasticsearch/reference/8.19/cat-shards.html)<br>[9.x · Get shard information](https://www.elastic.co/docs/api/elasticsearch/v9/operation/operation-cat-shards) |
 
 **판정 로직**
 
@@ -987,7 +1032,7 @@ tier 별로(frozen 과 노드 2대 미만 tier 제외) (최대 - 최소) / 평�
 | 가능 심각도 | 주의, 참고 |
 | 임계값 | `top_n` = 15 — [도구] 근거 표 최대 행 수 |
 | 근거 파일 | indices_stats.json |
-| 참고 문서 | [Merge settings](https://www.elastic.co/docs/reference/elasticsearch/index-settings/merge) |
+| 참고 문서 | [8.19 · indices stats](https://www.elastic.co/guide/en/elasticsearch/reference/8.19/indices-stats.html)<br>[8.19 · index modules merge](https://www.elastic.co/guide/en/elasticsearch/reference/8.19/index-modules-merge.html)<br>[9.x · Get index statistics](https://www.elastic.co/docs/api/elasticsearch/v9/operation/operation-indices-stats)<br>[9.x · Merge settings](https://www.elastic.co/docs/reference/elasticsearch/index-settings/merge) |
 
 **판정 로직**
 
@@ -1006,7 +1051,7 @@ indices_stats indexing.is_throttled = true(수집 시점) → 주의. 누적 ind
 | 가능 심각도 | 주의 |
 | 임계값 | `top_n` = 15 — [도구] 근거 표 최대 행 수<br>`translog_flush_threshold_default` = 10gb — [공식] index.translog.flush_threshold_size 기본값(8.8+)<br>`translog_flush_threshold_legacy` = 512mb — [공식] 8.8 이전 기본값 |
 | 근거 파일 | indices_stats.json / settings.json |
-| 참고 문서 | [Translog settings](https://www.elastic.co/docs/reference/elasticsearch/index-settings/translog) |
+| 참고 문서 | [8.19 · index modules translog](https://www.elastic.co/guide/en/elasticsearch/reference/8.19/index-modules-translog.html)<br>[9.x · Translog settings](https://www.elastic.co/docs/reference/elasticsearch/index-settings/translog) |
 
 **판정 로직**
 
@@ -1030,7 +1075,7 @@ shard 복제본당 미커밋 translog 를 index.translog.flush_threshold_size �
 | 임계값 | `oversharding_excess_ratio_warn` = 0.1 — [도구] 전체 샤드 대비 비중<br>`oversharding_excess_warn` = 20 — [도구] 줄일 수 있는 샤드 합계<br>`oversharding_floor_shard_gb` = 10 — [공식] 샤드 권장 하한 10GB<br>`oversharding_target_shard_gb` = 50 — [공식] 샤드 권장 상한 50GB(권장 primary 수 산정)<br>`top_n` = 15 — [도구] 근거 표 최대 행 수 |
 | 필요 입력 | (indices_stats.json) 그리고 (indices.json 또는 shards.json 또는 cat_shards.txt) |
 | 근거 파일 | indices_stats.json / indices.json / settings.json / indices_stats.json / settings.json |
-| 참고 문서 | [Size your shards](https://www.elastic.co/docs/deploy-manage/production-guidance/optimize-performance/size-shards) |
+| 참고 문서 | [8.19 · size your shards](https://www.elastic.co/guide/en/elasticsearch/reference/8.19/size-your-shards.html)<br>[9.x · Size your Elasticsearch shards](https://www.elastic.co/docs/deploy-manage/production-guidance/optimize-performance/size-shards) |
 
 **판정 로직**
 
@@ -1045,7 +1090,7 @@ fully mounted(cold) 인덱스는 크기는 정확하지만 shrink 할 수 없으
 초과 샤드 합계 >= oversharding_excess_warn 또는 전체 샤드 대비 비중 >= oversharding_excess_ratio_warn → 주의,
 그 외 대상이 있으면 참고.
 
-### OVS-002 — 데이터 스트림 롤오버 과다(작은 백킹 인덱스 누적)
+### OVS-002 — 작은 backing shard가 누적된 데이터 스트림
 
 | 항목 | 내용 |
 | --- | --- |
@@ -1055,21 +1100,11 @@ fully mounted(cold) 인덱스는 크기는 정확하지만 shrink 할 수 없으
 | 임계값 | `ds_min_backing_indices` = 5 — [도구] 데이터 스트림 판정 최소 백킹 수<br>`ds_small_backing_shard_gb` = 1 — [도구] 백킹 샤드 중앙값 기준<br>`top_n` = 15 — [도구] 근거 표 최대 행 수 |
 | 필요 입력 | (data_stream.json) 그리고 (indices_stats.json) |
 | 근거 파일 | commercial/data_stream.json / indices_stats.json |
-| 참고 문서 | [Size your shards](https://www.elastic.co/docs/deploy-manage/production-guidance/optimize-performance/size-shards) |
+| 참고 문서 | [8.19 · size your shards](https://www.elastic.co/guide/en/elasticsearch/reference/8.19/size-your-shards.html)<br>[9.x · Size your Elasticsearch shards](https://www.elastic.co/docs/deploy-manage/production-guidance/optimize-performance/size-shards) |
 
 **판정 로직**
 
-데이터 스트림의 롤오버가 너무 잦아 작은 백킹 인덱스가 쌓이는지 확인한다.
-
-write index 와 partial(frozen) 마운트 백킹 인덱스(크기가 캐시 크기)를 제외한 백킹 인덱스가
-ds_min_backing_indices 개 이상이고, 그 primary 샤드당 크기의 중앙값이
-ds_small_backing_shard_gb 미만이면 표시한다. ILM 롤오버에 크기·문서 수 조건(max_primary_shard_size, max_size,
-max_docs, max_primary_shard_docs)이 없으면 원인은 기간만으로 일어나는 롤오버 → 주의. 그런 조건이 있으면(기본 제공 logs@lifecycle,
-metrics@lifecycle 정책과 data stream lifecycle 은 primary 샤드당 50GB 에서 롤오버) 단지 수집량이 적은 것이므로
-→ 참고이며, max_age 를 늘리거나 데이터 스트림 수를 줄이도록 안내한다. 다음 세대를 data stream lifecycle 이 관리하는 스트림은
-lifecycle 기준으로 판단하고, 정책이나 rollover 액션이 번들에 없거나 ILM·lifecycle 이 모두 없으면
-원인을 알 수 없음 또는 자동 롤오버 없음(참고)으로 표시한다.
-Elasticsearch 가 스스로 관리하는 데이터 스트림(ilm-history-*)은 건너뛴다.
+write index, 부분 마운트와 내부 스트림을 제외합니다. 측정한 backing index가 ds_min_backing_indices개 이상이며 primary 크기 중앙값이 ds_small_backing_shard_gb 미만이면 참고입니다. 크기와 문서 수 상한 없이 ILM max_age가 있으면 주의입니다. next_generation_managed_by로 데이터 스트림 수명 주기를 구분합니다. 샤드 크기만으로 실제 rollover 원인을 확정하지 않습니다.
 
 ### OVS-003 — 사용자 샤드 크기 분포
 
@@ -1081,7 +1116,7 @@ Elasticsearch 가 스스로 관리하는 데이터 스트림(ilm-history-*)은 �
 | 임계값 | `oversharding_min_data_gb` = 100 — [도구] 소규모 클러스터는 분포 판정 제외<br>`oversharding_min_shards` = 20 — [도구] 분포 판정 최소 표본<br>`oversharding_small_share_warn` = 0.8 — [도구] 10GB 미만 비중 |
 | 필요 입력 | (indices.json 또는 shards.json 또는 cat_shards.txt) |
 | 근거 파일 | indices.json |
-| 참고 문서 | [Size your shards](https://www.elastic.co/docs/deploy-manage/production-guidance/optimize-performance/size-shards) |
+| 참고 문서 | [8.19 · size your shards](https://www.elastic.co/guide/en/elasticsearch/reference/8.19/size-your-shards.html)<br>[8.19 · index modules](https://www.elastic.co/guide/en/elasticsearch/reference/8.19/index-modules.html)<br>[9.x · Size your Elasticsearch shards](https://www.elastic.co/docs/deploy-manage/production-guidance/optimize-performance/size-shards)<br>[9.x · General index settings](https://www.elastic.co/docs/reference/elasticsearch/index-settings/index-modules) |
 
 **판정 로직**
 
@@ -1090,7 +1125,7 @@ Elasticsearch 가 스스로 관리하는 데이터 스트림(ilm-history-*)은 �
 데이터가 있는(문서 1건 이상) 사용자 primary(크기가 캐시 크기인 partial 마운트와 write index 는
 제외, fully mounted searchable snapshot 은 포함)가 oversharding_min_shards 개 이상이고,
 그중 10GB 미만 비중 >= oversharding_small_share_warn 이며 사용자 데이터 합계가 oversharding_min_data_gb 이상이면
-'클러스터 전반의 과다 샤딩 경향' 으로 주의. 조건에 못 미치면 분포만 참고로 표기.
+'클러스터 전반의 과다 샤딩 경향' 으로 주의. 조건에 못 미치면 분포만 참고로 표기. 이 분포에서는 lookup을 제외합니다.
 
 ## 공식 가이드 기준 (설정 · 샤드 · 성능 · 디스크 · 벡터)
 
@@ -1104,7 +1139,7 @@ Elasticsearch 가 스스로 관리하는 데이터 스트림(ilm-history-*)은 �
 | 임계값 | `top_n` = 15 — [도구] 근거 표 최대 행 수 |
 | 필요 입력 | (settings.json) |
 | 근거 파일 | settings.json |
-| 참고 문서 | [Index modules (index.max_result_window)](https://www.elastic.co/docs/reference/elasticsearch/index-settings/index-modules)<br>[Paginate search results](https://www.elastic.co/docs/reference/elasticsearch/rest-apis/paginate-search-results) |
+| 참고 문서 | [8.19 · index modules](https://www.elastic.co/guide/en/elasticsearch/reference/8.19/index-modules.html)<br>[8.19 · paginate search results](https://www.elastic.co/guide/en/elasticsearch/reference/8.19/paginate-search-results.html)<br>[9.x · General index settings](https://www.elastic.co/docs/reference/elasticsearch/index-settings/index-modules)<br>[9.x · Paginate search results](https://www.elastic.co/docs/reference/elasticsearch/rest-apis/paginate-search-results) |
 
 **판정 로직**
 
@@ -1121,7 +1156,7 @@ max_result_window 상향 여부(사용자 인덱스).
 | 임계값 | `avg_doc_bytes_warn` = 1MiB — [도구] 문서 평균 1MB<br>`top_n` = 15 — [도구] 근거 표 최대 행 수 |
 | 필요 입력 | (nodes.json) 그리고 (indices_stats.json) |
 | 근거 파일 | indices_stats.json / nodes.json |
-| 참고 문서 | [General recommendations](https://www.elastic.co/docs/deploy-manage/production-guidance/general-recommendations) |
+| 참고 문서 | [8.19 · modules network](https://www.elastic.co/guide/en/elasticsearch/reference/8.19/modules-network.html)<br>[8.19 · general recommendations](https://www.elastic.co/guide/en/elasticsearch/reference/8.19/general-recommendations.html)<br>[9.x · Networking settings](https://www.elastic.co/docs/reference/elasticsearch/configuration-reference/networking-settings)<br>[9.x · Production guidance](https://www.elastic.co/docs/deploy-manage/production-guidance) |
 
 **판정 로직**
 
@@ -1136,7 +1171,7 @@ http.max_content_length 상향 및 평균 문서 크기.
 | 가능 심각도 | 주의 |
 | 필요 입력 | (cluster_health.json) |
 | 근거 파일 | cluster_health.json |
-| 참고 문서 | [Important settings configuration](https://www.elastic.co/docs/deploy-manage/deploy/self-managed/important-settings-configuration) |
+| 참고 문서 | [8.19 · important settings](https://www.elastic.co/guide/en/elasticsearch/reference/8.19/important-settings.html)<br>[9.x · Important Elasticsearch settings](https://www.elastic.co/docs/deploy-manage/deploy/self-managed/important-settings-configuration) |
 
 **판정 로직**
 
@@ -1152,7 +1187,7 @@ cluster.name 이 기본값 'elasticsearch' 이면 주의. ECH/ECE/ECK 로 감지
 | 가능 심각도 | 주의 |
 | 필요 입력 | (nodes.json) |
 | 근거 파일 | nodes.json |
-| 참고 문서 | [Important settings configuration](https://www.elastic.co/docs/deploy-manage/deploy/self-managed/important-settings-configuration) |
+| 참고 문서 | [8.19 · important settings](https://www.elastic.co/guide/en/elasticsearch/reference/8.19/important-settings.html)<br>[9.x · Important Elasticsearch settings](https://www.elastic.co/docs/deploy-manage/deploy/self-managed/important-settings-configuration) |
 
 **판정 로직**
 
@@ -1173,7 +1208,7 @@ $ES_HOME/data 이며, zip(Windows) 경로는 구분자와 대소문자를 무시
 | 가능 심각도 | 주의 |
 | 필요 입력 | (nodes.json) |
 | 근거 파일 | nodes.json / nodes.json (transport_address) |
-| 참고 문서 | [Important settings configuration](https://www.elastic.co/docs/deploy-manage/deploy/self-managed/important-settings-configuration)<br>[Bootstrap checks](https://www.elastic.co/docs/deploy-manage/deploy/self-managed/bootstrap-checks) |
+| 참고 문서 | [8.19 · important settings](https://www.elastic.co/guide/en/elasticsearch/reference/8.19/important-settings.html)<br>[8.19 · bootstrap checks](https://www.elastic.co/guide/en/elasticsearch/reference/8.19/bootstrap-checks.html)<br>[9.x · Important Elasticsearch settings](https://www.elastic.co/docs/deploy-manage/deploy/self-managed/important-settings-configuration)<br>[9.x · Bootstrap checks](https://www.elastic.co/docs/deploy-manage/deploy/self-managed/bootstrap-checks) |
 
 **판정 로직**
 
@@ -1192,7 +1227,7 @@ $ES_HOME/data 이며, zip(Windows) 경로는 구분자와 대소문자를 무시
 | 가능 심각도 | 주의, 참고 |
 | 필요 입력 | (nodes.json) |
 | 근거 파일 | nodes.json (jvm.input_arguments) |
-| 참고 문서 | [Important settings configuration](https://www.elastic.co/docs/deploy-manage/deploy/self-managed/important-settings-configuration) |
+| 참고 문서 | [8.19 · important settings](https://www.elastic.co/guide/en/elasticsearch/reference/8.19/important-settings.html)<br>[9.x · Important Elasticsearch settings](https://www.elastic.co/docs/deploy-manage/deploy/self-managed/important-settings-configuration) |
 
 **판정 로직**
 
@@ -1209,7 +1244,7 @@ jvm.input_arguments 기준. HeapDumpOnOutOfMemoryError 없음 → 주의(CFG-007
 | 임계값 | `docs_per_shard_crit` = 1,500,000,000 — [도구] Lucene 한계(2,147,483,519) 접근 경보<br>`docs_per_shard_warn` = 200,000,000 — [공식] 샤드당 2억건 미만 권장<br>`docs_rollover_overshoot_pct` = 5 — [도구] 롤오버된 샤드가 2억건을 넘어도 되는 허용치(ILM 은 poll_interval 마다 확인)<br>`top_n` = 15 — [도구] 근거 표 최대 행 수 |
 | 필요 입력 | (indices.json 또는 shards.json 또는 cat_shards.txt) 그리고 (indices_stats.json) |
 | 근거 파일 | indices.json / indices.json / commercial/ilm_explain.json |
-| 참고 문서 | [Size your shards](https://www.elastic.co/docs/deploy-manage/production-guidance/optimize-performance/size-shards)<br>[Rollover (ILM): max_primary_shard_docs](https://www.elastic.co/docs/reference/elasticsearch/index-lifecycle-actions/ilm-rollover)<br>[ILM settings: indices.lifecycle.poll_interval](https://www.elastic.co/docs/reference/elasticsearch/configuration-reference/index-lifecycle-management-settings) |
+| 참고 문서 | [8.19 · size your shards](https://www.elastic.co/guide/en/elasticsearch/reference/8.19/size-your-shards.html)<br>[8.19 · ilm rollover](https://www.elastic.co/guide/en/elasticsearch/reference/8.19/ilm-rollover.html)<br>[8.19 · ilm settings](https://www.elastic.co/guide/en/elasticsearch/reference/8.19/ilm-settings.html)<br>[9.x · Size your Elasticsearch shards](https://www.elastic.co/docs/deploy-manage/production-guidance/optimize-performance/size-shards)<br>[9.x · Rollover (ILM): max_primary_shard_docs](https://www.elastic.co/docs/reference/elasticsearch/index-lifecycle-actions/ilm-rollover)<br>[9.x · ILM settings: indices.lifecycle.poll_interval](https://www.elastic.co/docs/reference/elasticsearch/configuration-reference/index-lifecycle-management-settings) |
 
 **판정 로직**
 
@@ -1237,7 +1272,7 @@ write index 와 rollover 를 쓰지 않는 인덱스는 SHD-008 로 판정한다
 | 임계값 | `ds_min_backing_indices` = 5 — [도구] 데이터 스트림 판정 최소 백킹 수<br>`ilm_implicit_max_shard_docs` = 200,000,000 — [공식] 샤드당 2억건이면 rollover 가 항상 실행됨. 더 큰 값은 효과 없음<br>`logsdb_rows_max` = 100 — [도구] logsdb shard 크기 표에 보여 줄 최대 인덱스 수<br>`logsdb_shard_gb_high` = 30 — [도구] logsdb shard 범위 상한(공식 상한은 50GB)<br>`logsdb_shard_gb_low` = 10 — [공식] 10~50GB 범위의 하한<br>`shard_size_gb_warn` = 50 — [공식] 샤드 10~50GB |
 | 필요 입력 | (indices.json 또는 shards.json 또는 cat_shards.txt) 그리고 (settings.json 또는 data_stream.json) |
 | 근거 파일 | indices.json / settings.json / commercial/data_stream.json / indices.json / settings.json / commercial/data_stream.json / commercial/ilm_policies.json |
-| 참고 문서 | [Rollover (ILM): max_primary_shard_docs](https://www.elastic.co/docs/reference/elasticsearch/index-lifecycle-actions/ilm-rollover)<br>[Configure a logs data stream](https://www.elastic.co/docs/manage-data/data-store/data-streams/logs-data-stream-configure)<br>[Index sorting settings](https://www.elastic.co/docs/reference/elasticsearch/index-settings/sorting)<br>[Force merge API](https://www.elastic.co/docs/api/doc/elasticsearch/operation/operation-indices-forcemerge)<br>[Size your shards](https://www.elastic.co/docs/deploy-manage/production-guidance/optimize-performance/size-shards) |
+| 참고 문서 | [8.19 · size your shards](https://www.elastic.co/guide/en/elasticsearch/reference/8.19/size-your-shards.html)<br>[8.19 · ilm rollover](https://www.elastic.co/guide/en/elasticsearch/reference/8.19/ilm-rollover.html)<br>[8.19 · data streams](https://www.elastic.co/guide/en/elasticsearch/reference/8.19/data-streams.html)<br>[8.19 · index modules index sorting](https://www.elastic.co/guide/en/elasticsearch/reference/8.19/index-modules-index-sorting.html)<br>[8.19 · indices forcemerge](https://www.elastic.co/guide/en/elasticsearch/reference/8.19/indices-forcemerge.html)<br>[9.x · Size your Elasticsearch shards](https://www.elastic.co/docs/deploy-manage/production-guidance/optimize-performance/size-shards)<br>[9.x · Rollover (ILM): max_primary_shard_docs](https://www.elastic.co/docs/reference/elasticsearch/index-lifecycle-actions/ilm-rollover)<br>[9.x · Configure a logs data stream](https://www.elastic.co/docs/manage-data/data-store/data-streams/logs-data-stream-configure)<br>[9.x · Index sorting settings](https://www.elastic.co/docs/reference/elasticsearch/index-settings/sorting)<br>[9.x · Force merge API](https://www.elastic.co/docs/api/elasticsearch/v9/operation/operation-indices-forcemerge) |
 
 **판정 로직**
 
@@ -1268,7 +1303,7 @@ logsdb_shard_gb_low 미만이고 문서가 1건 이상 2억건 미만인 인덱�
 | 임계값 | `top_n` = 15 — [도구] 근거 표 최대 행 수 |
 | 필요 입력 | (data_stream.json) |
 | 근거 파일 | commercial/data_stream.json / settings.json |
-| 참고 문서 | [Logs data streams](https://www.elastic.co/docs/manage-data/data-store/data-streams/logs-data-stream)<br>[Configure a logs data stream](https://www.elastic.co/docs/manage-data/data-store/data-streams/logs-data-stream-configure) |
+| 참고 문서 | [8.19 · logs data stream](https://www.elastic.co/guide/en/elasticsearch/reference/8.19/logs-data-stream.html)<br>[8.19 · data streams](https://www.elastic.co/guide/en/elasticsearch/reference/8.19/data-streams.html)<br>[9.x · Logs data streams](https://www.elastic.co/docs/manage-data/data-store/data-streams/logs-data-stream)<br>[9.x · Configure a logs data stream](https://www.elastic.co/docs/manage-data/data-store/data-streams/logs-data-stream-configure) |
 
 **판정 로직**
 
@@ -1278,7 +1313,7 @@ Elasticsearch 9.0 이상에서 write index 가 logsdb 가 아닌 logs-*-* data s
 (integration·APM 포함)은 바뀌지 않는다. time_series, 또는 9.5 에 추가된 columnar·logsdb_columnar 모드로 설정된 data stream 은
 제외하고, settings.json 과 data_stream.json 의 index_mode 가 모두 없어 mode 를 알 수 없는 번들도 제외한다.
 이를 정하는 설정은 cluster.logsdb.enabled 다. 9.0 이전부터 logs 데이터가 있었으면(logsdb.prior_logs_usage) 기본값이 false 이고,
-false 인 동안은 새 logs-*-* 인덱스도 standard 로 만들어진다. 번들에 값이 있으면 함께 보여 준다.
+false 인 동안은 새 logs-*-* 인덱스도 standard 로 만들어진다. 번들에 값이 있으면 함께 보여 준다. vectordb_columnar도 제외합니다.
 
 ### SHD-009 — 마스터 노드 heap 대비 인덱스 수 과다
 
@@ -1290,7 +1325,7 @@ false 인 동안은 새 logs-*-* 인덱스도 standard 로 만들어진다. 번�
 | 임계값 | `indices_per_gb_master_heap` = 3,000 — [공식] 마스터 heap 1GB당 인덱스 3000개 |
 | 필요 입력 | (nodes.json) 그리고 (cluster_stats.json) |
 | 근거 파일 | cluster_stats.json / nodes.json |
-| 참고 문서 | [Size your shards](https://www.elastic.co/docs/deploy-manage/production-guidance/optimize-performance/size-shards) |
+| 참고 문서 | [8.19 · size your shards](https://www.elastic.co/guide/en/elasticsearch/reference/8.19/size-your-shards.html)<br>[9.x · Size your Elasticsearch shards](https://www.elastic.co/docs/deploy-manage/production-guidance/optimize-performance/size-shards) |
 
 **판정 로직**
 
@@ -1307,7 +1342,7 @@ false 인 동안은 새 logs-*-* 인덱스도 standard 로 만들어진다. 번�
 | 임계값 | `heap_baseline_bytes` = 512MiB — [공식] 필드 매퍼 산정 시 추가 여유 0.5GB<br>`mapping_heap_pct_warn` = 50 — [도구] 매핑 오버헤드 추정 / heap |
 | 필요 입력 | (nodes_stats.json) 그리고 (cluster_stats.json) |
 | 근거 파일 | cluster_stats.json / nodes_stats.json |
-| 참고 문서 | [Size your shards](https://www.elastic.co/docs/deploy-manage/production-guidance/optimize-performance/size-shards) |
+| 참고 문서 | [8.19 · size your shards](https://www.elastic.co/guide/en/elasticsearch/reference/8.19/size-your-shards.html)<br>[9.x · Size your Elasticsearch shards](https://www.elastic.co/docs/deploy-manage/production-guidance/optimize-performance/size-shards) |
 
 **판정 로직**
 
@@ -1326,14 +1361,14 @@ false 인 동안은 새 logs-*-* 인덱스도 standard 로 만들어진다. 번�
 | 임계값 | `empty_index_count_warn` = 5 — [도구]<br>`top_n` = 15 — [도구] 근거 표 최대 행 수 |
 | 필요 입력 | (indices_stats.json) |
 | 근거 파일 | indices_stats.json |
-| 참고 문서 | [Size your shards](https://www.elastic.co/docs/deploy-manage/production-guidance/optimize-performance/size-shards) |
+| 참고 문서 | [8.19 · size your shards](https://www.elastic.co/guide/en/elasticsearch/reference/8.19/size-your-shards.html)<br>[8.19 · index modules](https://www.elastic.co/guide/en/elasticsearch/reference/8.19/index-modules.html)<br>[9.x · Size your Elasticsearch shards](https://www.elastic.co/docs/deploy-manage/production-guidance/optimize-performance/size-shards)<br>[9.x · General index settings](https://www.elastic.co/docs/reference/elasticsearch/index-settings/index-modules) |
 
 **판정 로직**
 
 docs.count=0 인 사용자 인덱스 수 >= empty_index_count_warn → 주의.
 
 현재 쓰기 대상(데이터 스트림 write index, alias write index)은 막 롤오버되어 비어 있을 수 있으므로 제외한다.
-searchable snapshot mount 도 쓰기가 없고 ILM 이 지우므로 제외한다.
+searchable snapshot mount 도 쓰기가 없고 ILM 이 지우므로 제외한다. lookup은 제외합니다. 0건만으로 삭제 가능 여부를 판단하지 않습니다.
 
 ### SHD-012 — 색인량 많은 인덱스에 total_shards_per_node 미설정
 
@@ -1345,7 +1380,7 @@ searchable snapshot mount 도 쓰기가 없고 ILM 이 지우므로 제외한다
 | 임계값 | `heavy_index_docs` = 10,000,000 — [도구] 대량 색인 인덱스 기준<br>`top_n` = 15 — [도구] 근거 표 최대 행 수 |
 | 필요 입력 | (settings.json) 그리고 (indices_stats.json) |
 | 근거 파일 | settings.json / indices_stats.json |
-| 참고 문서 | [Size your shards](https://www.elastic.co/docs/deploy-manage/production-guidance/optimize-performance/size-shards) |
+| 참고 문서 | [8.19 · allocation total shards](https://www.elastic.co/guide/en/elasticsearch/reference/8.19/allocation-total-shards.html)<br>[8.19 · size your shards](https://www.elastic.co/guide/en/elasticsearch/reference/8.19/size-your-shards.html)<br>[9.x · Total shards per node](https://www.elastic.co/docs/reference/elasticsearch/index-settings/total-shards-per-node)<br>[9.x · Size your shards](https://www.elastic.co/docs/deploy-manage/production-guidance/optimize-performance/size-shards) |
 
 **판정 로직**
 
@@ -1367,7 +1402,7 @@ primary 기준이다(total 은 replica 작업도 포함).
 | 임계값 | `index_buffer_per_shard_warn` = 32MiB — [도구] 쓰기 대상 샤드당(공식 상한은 512MB) |
 | 필요 입력 | (nodes.json) 그리고 (indices.json 또는 shards.json 또는 cat_shards.txt) |
 | 근거 파일 | nodes.json / commercial/data_stream.json / indices.json |
-| 참고 문서 | [Tune for indexing speed](https://www.elastic.co/docs/deploy-manage/production-guidance/optimize-performance/indexing-speed) |
+| 참고 문서 | [8.19 · indexing buffer](https://www.elastic.co/guide/en/elasticsearch/reference/8.19/indexing-buffer.html)<br>[8.19 · tune for indexing speed](https://www.elastic.co/guide/en/elasticsearch/reference/8.19/tune-for-indexing-speed.html)<br>[9.x · Indexing buffer settings](https://www.elastic.co/docs/reference/elasticsearch/configuration-reference/indexing-buffer-settings)<br>[9.x · Tune for indexing speed](https://www.elastic.co/docs/deploy-manage/production-guidance/optimize-performance/indexing-speed) |
 
 **판정 로직**
 
@@ -1392,7 +1427,7 @@ total_indexing_buffer_in_bytes 에 읽기용 값) 숫자인 쪽을 쓴다.
 | 임계값 | `open_contexts_warn` = 100 — [도구] |
 | 필요 입력 | (nodes_stats.json) |
 | 근거 파일 | nodes_stats.json |
-| 참고 문서 | [Tune for search speed](https://www.elastic.co/docs/deploy-manage/production-guidance/optimize-performance/search-speed) |
+| 참고 문서 | [8.19 · cluster nodes stats](https://www.elastic.co/guide/en/elasticsearch/reference/8.19/cluster-nodes-stats.html)<br>[8.19 · tune for search speed](https://www.elastic.co/guide/en/elasticsearch/reference/8.19/tune-for-search-speed.html)<br>[9.x · Get node statistics](https://www.elastic.co/docs/api/elasticsearch/v9/operation/operation-nodes-stats)<br>[9.x · Tune for search speed](https://www.elastic.co/docs/deploy-manage/production-guidance/optimize-performance/search-speed) |
 
 **판정 로직**
 
@@ -1407,7 +1442,7 @@ total_indexing_buffer_in_bytes 에 읽기용 값) 숫자인 쪽을 쓴다.
 | 가능 심각도 | 참고 |
 | 필요 입력 | (cluster_settings.json) |
 | 근거 파일 | cluster_settings.json |
-| 참고 문서 | [Tune for search speed](https://www.elastic.co/docs/deploy-manage/production-guidance/optimize-performance/search-speed) |
+| 참고 문서 | [8.19 · search settings](https://www.elastic.co/guide/en/elasticsearch/reference/8.19/search-settings.html)<br>[8.19 · tune for search speed](https://www.elastic.co/guide/en/elasticsearch/reference/8.19/tune-for-search-speed.html)<br>[9.x · Search settings](https://www.elastic.co/docs/reference/elasticsearch/configuration-reference/search-settings)<br>[9.x · Tune for search speed](https://www.elastic.co/docs/deploy-manage/production-guidance/optimize-performance/search-speed) |
 
 **판정 로직**
 
@@ -1423,7 +1458,7 @@ search.default_search_timeout 이 미설정 또는 -1(무제한. 0 은 무제한
 | 임계값 | `search_heavy_query_total` = 100,000 — [도구] 검색 부하 인덱스 기준<br>`top_n` = 15 — [도구] 근거 표 최대 행 수 |
 | 필요 입력 | (settings.json) 그리고 (indices_stats.json) 그리고 (indices.json 또는 shards.json 또는 cat_shards.txt) |
 | 근거 파일 | settings.json / indices_stats.json |
-| 참고 문서 | [Tune for search speed](https://www.elastic.co/docs/deploy-manage/production-guidance/optimize-performance/search-speed) |
+| 참고 문서 | [8.19 · indices stats](https://www.elastic.co/guide/en/elasticsearch/reference/8.19/indices-stats.html)<br>[8.19 · tune for search speed](https://www.elastic.co/guide/en/elasticsearch/reference/8.19/tune-for-search-speed.html)<br>[9.x · Get index statistics](https://www.elastic.co/docs/api/elasticsearch/v9/operation/operation-indices-stats)<br>[9.x · Tune for search speed](https://www.elastic.co/docs/deploy-manage/production-guidance/optimize-performance/search-speed) |
 
 **판정 로직**
 
@@ -1442,13 +1477,13 @@ searchable snapshot 마운트는 건너뛴다(설계상 replica 0).
 | 임계값 | `preload_index_count_warn` = 5 — [도구]<br>`top_n` = 15 — [도구] 근거 표 최대 행 수 |
 | 필요 입력 | (settings.json) |
 | 근거 파일 | settings.json |
-| 참고 문서 | [Tune for search speed](https://www.elastic.co/docs/deploy-manage/production-guidance/optimize-performance/search-speed)<br>[Tune approximate kNN search](https://www.elastic.co/docs/deploy-manage/production-guidance/optimize-performance/approximate-knn-search) |
+| 참고 문서 | [8.19 · index modules store](https://www.elastic.co/guide/en/elasticsearch/reference/8.19/index-modules-store.html)<br>[8.19 · tune for search speed](https://www.elastic.co/guide/en/elasticsearch/reference/8.19/tune-for-search-speed.html)<br>[8.19 · knn search](https://www.elastic.co/guide/en/elasticsearch/reference/8.19/knn-search.html)<br>[9.x · Index store settings](https://www.elastic.co/docs/reference/elasticsearch/index-settings/store)<br>[9.x · Tune for search speed](https://www.elastic.co/docs/deploy-manage/production-guidance/optimize-performance/search-speed)<br>[9.x · Tune approximate kNN search](https://www.elastic.co/docs/deploy-manage/production-guidance/optimize-performance/approximate-knn-search) |
 
 **판정 로직**
 
 index.store.preload 가 설정된 인덱스가 있으면 참고, 개수가 preload_index_count_warn 초과면 주의.
 
-vectordb_document 인덱스(9.5)는 벡터 파일용 index.store.preload 가 자동으로 붙으므로 그 값 그대로면 나열하지 않는다.
+vectordb_document 및 vectordb_columnar 인덱스는 벡터 파일용 index.store.preload 가 자동으로 붙으므로 그 값 그대로면 나열하지 않는다.
 
 ### PERF-009 — 네트워크 파일시스템 기반 데이터 경로
 
@@ -1459,7 +1494,7 @@ vectordb_document 인덱스(9.5)는 벡터 파일용 index.store.preload 가 자
 | 가능 심각도 | 주의 |
 | 필요 입력 | (nodes_stats.json) |
 | 근거 파일 | nodes_stats.json |
-| 참고 문서 | [Tune for indexing speed](https://www.elastic.co/docs/deploy-manage/production-guidance/optimize-performance/indexing-speed)<br>[Tune for search speed](https://www.elastic.co/docs/deploy-manage/production-guidance/optimize-performance/search-speed) |
+| 참고 문서 | [8.19 · index modules store](https://www.elastic.co/guide/en/elasticsearch/reference/8.19/index-modules-store.html)<br>[8.19 · tune for indexing speed](https://www.elastic.co/guide/en/elasticsearch/reference/8.19/tune-for-indexing-speed.html)<br>[8.19 · tune for search speed](https://www.elastic.co/guide/en/elasticsearch/reference/8.19/tune-for-search-speed.html)<br>[9.x · Index store settings](https://www.elastic.co/docs/reference/elasticsearch/index-settings/store)<br>[9.x · Tune for indexing speed](https://www.elastic.co/docs/deploy-manage/production-guidance/optimize-performance/indexing-speed)<br>[9.x · Tune for search speed](https://www.elastic.co/docs/deploy-manage/production-guidance/optimize-performance/search-speed) |
 
 **판정 로직**
 
@@ -1476,7 +1511,7 @@ gpfs / beegfs / 9p, fuseblk 같은 로컬 FUSE 는 제외)이면 주의.
 | 임계값 | `codec_check_min_bytes` = 50GiB — [도구]<br>`top_n` = 15 — [도구] 근거 표 최대 행 수 |
 | 필요 입력 | (settings.json) 그리고 (indices_stats.json) |
 | 근거 파일 | settings.json / indices_stats.json |
-| 참고 문서 | [Tune for disk usage](https://www.elastic.co/docs/deploy-manage/production-guidance/optimize-performance/disk-usage) |
+| 참고 문서 | [8.19 · index modules](https://www.elastic.co/guide/en/elasticsearch/reference/8.19/index-modules.html)<br>[8.19 · tune for disk usage](https://www.elastic.co/guide/en/elasticsearch/reference/8.19/tune-for-disk-usage.html)<br>[9.x · General index settings](https://www.elastic.co/docs/reference/elasticsearch/index-settings/index-modules)<br>[9.x · Tune for disk usage](https://www.elastic.co/docs/deploy-manage/production-guidance/optimize-performance/disk-usage) |
 
 **판정 로직**
 
@@ -1485,7 +1520,7 @@ primary store >= codec_check_min_bytes 이고 index.codec 를 기본값(미설�
 기본 codec 이 best_compression 인 index mode 는 뺀다: logsdb, 그리고 9.5 에 추가된 columnar·logsdb_columnar 모드
 (공식 logsdb 문서와 Elasticsearch 소스의 IndexMode). standard, time_series, vectordb_document 인덱스는 기본이
 LZ4 codec 이다. searchable snapshot 마운트는 건너뛰고(설정이 snapshot 에서 오며 바꿀 수 없음), 저장된 _source 가 없는
-인덱스(synthetic 또는 time_series. codec 이 영향을 주는 저장 데이터가 적음)도 건너뛴다.
+인덱스(synthetic 또는 time_series. codec 이 영향을 주는 저장 데이터가 적음)도 건너뛴다. vectordb_columnar도 best_compression이 기본입니다.
 
 ### DISK-007 — _source 비활성 인덱스
 
@@ -1497,7 +1532,7 @@ LZ4 codec 이다. searchable snapshot 마운트는 건너뛰고(설정이 snapsh
 | 임계값 | `top_n` = 15 — [도구] 근거 표 최대 행 수 |
 | 필요 입력 | (settings.json 또는 mapping.json) |
 | 근거 파일 | mapping.json / settings.json / settings.json |
-| 참고 문서 | [Tune for disk usage](https://www.elastic.co/docs/deploy-manage/production-guidance/optimize-performance/disk-usage)<br>[_source 필드](https://www.elastic.co/docs/reference/elasticsearch/mapping-reference/mapping-source-field) |
+| 참고 문서 | [8.19 · mapping source field](https://www.elastic.co/guide/en/elasticsearch/reference/8.19/mapping-source-field.html)<br>[8.19 · tune for disk usage](https://www.elastic.co/guide/en/elasticsearch/reference/8.19/tune-for-disk-usage.html)<br>[9.x · _source field](https://www.elastic.co/docs/reference/elasticsearch/mapping-reference/mapping-source-field)<br>[9.x · Tune for disk usage](https://www.elastic.co/docs/deploy-manage/production-guidance/optimize-performance/disk-usage) |
 
 **판정 로직**
 
@@ -1509,7 +1544,7 @@ index.mapping.source.mode=disabled. index.mapping.source.mode=synthetic 과 colu
 설정이 없으면 index mode 가 정한다(8.17 부터, 소스의 IndexMode.defaultSourceMode): logsdb, time_series,
 9.5 columnar 모드는 기본이 synthetic 이다. 라이선스가 synthetic source 를 허용하지 않으면 ES 가 mode: stored 를
 인덱스 설정에 기록하므로, 이 모드에서 설정이 없으면 synthetic 이다. 예전 매핑 형식 "_source": {"mode": "synthetic"} 도
-센다. system 인덱스는 건너뛴다.
+센다. system 인덱스는 건너뛴다. vectordb_columnar도 synthetic이 기본입니다.
 
 ### MAP-003 — 동적 매핑 통제가 없는 인덱스 템플릿
 
@@ -1521,7 +1556,7 @@ index.mapping.source.mode=disabled. index.mapping.source.mode=synthetic 과 colu
 | 임계값 | `top_n` = 15 — [도구] 근거 표 최대 행 수 |
 | 필요 입력 | (index_templates.json) |
 | 근거 파일 | index_templates.json / component_templates.json |
-| 참고 문서 | [Tune for disk usage](https://www.elastic.co/docs/deploy-manage/production-guidance/optimize-performance/disk-usage)<br>[Size your shards](https://www.elastic.co/docs/deploy-manage/production-guidance/optimize-performance/size-shards) |
+| 참고 문서 | [8.19 · indices get template](https://www.elastic.co/guide/en/elasticsearch/reference/8.19/indices-get-template.html)<br>[8.19 · tune for disk usage](https://www.elastic.co/guide/en/elasticsearch/reference/8.19/tune-for-disk-usage.html)<br>[8.19 · size your shards](https://www.elastic.co/guide/en/elasticsearch/reference/8.19/size-your-shards.html)<br>[9.x · Get index templates](https://www.elastic.co/docs/api/elasticsearch/v9/operation/operation-indices-get-index-template)<br>[9.x · Tune for disk usage](https://www.elastic.co/docs/deploy-manage/production-guidance/optimize-performance/disk-usage)<br>[9.x · Size your shards](https://www.elastic.co/docs/deploy-manage/production-guidance/optimize-performance/size-shards) |
 
 **판정 로직**
 
@@ -1541,7 +1576,7 @@ dynamic 이 없거나 true 이고 dynamic_templates 가 없는 template 을 표�
 | 임계값 | `top_n` = 15 — [도구] 근거 표 최대 행 수<br>`vector_vs_fscache_pct_warn` = 60 — [도구] 벡터 상주량 / (RAM - heap) |
 | 필요 입력 | (indices_stats.json) 그리고 (nodes_stats.json) |
 | 근거 파일 | indices_stats.json / indices_stats.json / nodes_stats.json |
-| 참고 문서 | [Tune approximate kNN search](https://www.elastic.co/docs/deploy-manage/production-guidance/optimize-performance/approximate-knn-search) |
+| 참고 문서 | [8.19 · dense vector](https://www.elastic.co/guide/en/elasticsearch/reference/8.19/dense-vector.html)<br>[8.19 · knn search](https://www.elastic.co/guide/en/elasticsearch/reference/8.19/knn-search.html)<br>[9.x · Dense vector field type](https://www.elastic.co/docs/reference/elasticsearch/mapping-reference/dense-vector)<br>[9.x · Tune approximate kNN search](https://www.elastic.co/docs/deploy-manage/production-guidance/optimize-performance/approximate-knn-search) |
 
 **판정 로직**
 
@@ -1560,7 +1595,7 @@ DiskBBQ(IVF) 인덱스는 cenivf + veq + veb + vex. 합계 / Σ(그 인덱스 �
 | 임계값 | `top_n` = 15 — [도구] 근거 표 최대 행 수<br>`vector_dim_quantize_warn` = 384 — [공식] 384차원 이상 float 벡터는 양자화 권장 |
 | 필요 입력 | (index_templates.json) |
 | 근거 파일 | index_templates.json / component_templates.json |
-| 참고 문서 | [Tune approximate kNN search](https://www.elastic.co/docs/deploy-manage/production-guidance/optimize-performance/approximate-knn-search) |
+| 참고 문서 | [8.19 · dense vector](https://www.elastic.co/guide/en/elasticsearch/reference/8.19/dense-vector.html)<br>[8.19 · knn search](https://www.elastic.co/guide/en/elasticsearch/reference/8.19/knn-search.html)<br>[9.x · Dense vector field type](https://www.elastic.co/docs/reference/elasticsearch/mapping-reference/dense-vector)<br>[9.x · Tune approximate kNN search](https://www.elastic.co/docs/deploy-manage/production-guidance/optimize-performance/approximate-knn-search) |
 
 **판정 로직**
 
@@ -1568,7 +1603,7 @@ DiskBBQ(IVF) 인덱스는 cenivf + veq + veb + vex. 합계 / Σ(그 인덱스 �
 
 8.14 부터 index_options 가 없는 float dense_vector 는 기본으로 양자화된 HNSW 가 된다(int8_hnsw. 9.1 부터 384 차원 이상은 bbq_hnsw,
 9.4 부터는 라이선스가 허용하면 bbq_disk). float 와 bfloat16 벡터를 판정하고, byte·bit 벡터는 양자화하지 않으므로
-판정하지 않는다. 버전을 모르면 최신으로 본다.
+판정하지 않는다. 버전을 확정할 수 없으면 이 판정을 보류한다.
 그래서 8.14 이상에서 '미지정' 은 문제로 보지 않고, 명시적 비양자화 타입(hnsw/flat)만 판정한다(VEC-002).
 index: false 인 필드(또는 dense_vector 가 기본으로 색인되지 않던 8.11 미만에서 index 파라미터가 없는 필드)는 HNSW 가 없어
 건너뛰며, 양자화 타입이 없는 8.12 미만에서는 VEC-002 를 판정하지 않는다.
@@ -1587,7 +1622,7 @@ time_series 포함)은 건너뛴다: 그곳에서는 벡터가 _source 에 저�
 | 임계값 | `top_n` = 15 — [도구] 근거 표 최대 행 수<br>`vector_segments_per_shard_warn` = 20 — [도구] |
 | 필요 입력 | (indices_stats.json) 그리고 (indices.json 또는 shards.json 또는 cat_shards.txt) |
 | 근거 파일 | indices_stats.json / settings.json |
-| 참고 문서 | [Tune approximate kNN search](https://www.elastic.co/docs/deploy-manage/production-guidance/optimize-performance/approximate-knn-search) |
+| 참고 문서 | [8.19 · dense vector](https://www.elastic.co/guide/en/elasticsearch/reference/8.19/dense-vector.html)<br>[8.19 · knn search](https://www.elastic.co/guide/en/elasticsearch/reference/8.19/knn-search.html)<br>[9.x · Dense vector field type](https://www.elastic.co/docs/reference/elasticsearch/mapping-reference/dense-vector)<br>[9.x · Tune approximate kNN search](https://www.elastic.co/docs/deploy-manage/production-guidance/optimize-performance/approximate-knn-search) |
 
 **판정 로직**
 
@@ -1608,7 +1643,7 @@ max_merged_segment 열은 설정이 없으면 실효 기본값(time-based 인덱
 | 임계값 | `load_host_cpu_pct_max` = 50 — [도구] 이 CPU% 미만인 컨테이너 노드는 load average 로 판정하지 않음(호스트 값이므로)<br>`load_per_cpu_warn` = 1.0 — [도구] load15 / CPU 코어<br>`tier_cpu_pct_warn` = 75 — [도구] tier 전체 포화 판정 CPU% |
 | 필요 입력 | (nodes_stats.json) 그리고 (nodes.json) |
 | 근거 파일 | nodes_stats.json |
-| 참고 문서 | [Hot spotting 문제 해결](https://www.elastic.co/docs/troubleshoot/elasticsearch/hotspotting) |
+| 참고 문서 | [8.19 · cluster nodes stats](https://www.elastic.co/guide/en/elasticsearch/reference/8.19/cluster-nodes-stats.html)<br>[9.x · Get node statistics](https://www.elastic.co/docs/api/elasticsearch/v9/operation/operation-nodes-stats)<br>[9.x · Hot spotting 문제 해결](https://www.elastic.co/docs/troubleshoot/elasticsearch/hotspotting) |
 
 **판정 로직**
 
@@ -1629,7 +1664,7 @@ CPU 가 load_host_cpu_pct_max 미만인 노드는 관측 문구에 적는다: lo
 | 임계값 | `disk_imbalance_pct_warn` = 15 — [도구] 노드 간 디스크 사용률 편차(%p)<br>`hotspot_cpu_pct_floor` = 50 — [도구]<br>`hotspot_cpu_pct_gap` = 40 — [도구]<br>`hotspot_disk_pct_floor` = 50 — [도구]<br>`hotspot_heap_pct_floor` = 70 — [도구] 최대값이 이 미만이면 무시<br>`hotspot_heap_pct_gap` = 30 — [도구] 노드 간 heap 편차(%p)<br>`node_compare_min_uptime_hours` = 24 — [도구] uptime 이 이보다 짧은 노드는 노드 간 비교에서 제외 |
 | 필요 입력 | (nodes_stats.json) |
 | 근거 파일 | nodes_stats.json |
-| 참고 문서 | [Hot spotting 문제 해결](https://www.elastic.co/docs/troubleshoot/elasticsearch/hotspotting) |
+| 참고 문서 | [8.19 · cluster nodes stats](https://www.elastic.co/guide/en/elasticsearch/reference/8.19/cluster-nodes-stats.html)<br>[9.x · Get node statistics](https://www.elastic.co/docs/api/elasticsearch/v9/operation/operation-nodes-stats)<br>[9.x · Hot spotting 문제 해결](https://www.elastic.co/docs/troubleshoot/elasticsearch/hotspotting) |
 
 **판정 로직**
 
@@ -1654,7 +1689,7 @@ uptime 이 node_compare_min_uptime_hours 미만인 노드는 heap·CPU 비교에
 | 임계값 | `node_compare_min_uptime_hours` = 24 — [도구] uptime 이 이보다 짧은 노드는 노드 간 비교에서 제외<br>`workload_skew_min_per_sec` = 10 — DIF-009 indexing 편중을 판정하는 tier 노드당 최소 평균 초당 처리량<br>`workload_skew_ratio_warn` = 1.8 — [도구] 최대 노드 / 평균 |
 | 필요 입력 | (nodes_stats.json) |
 | 근거 파일 | nodes_stats.json |
-| 참고 문서 | [Hot spotting 문제 해결](https://www.elastic.co/docs/troubleshoot/elasticsearch/hotspotting) |
+| 참고 문서 | [8.19 · cluster nodes stats](https://www.elastic.co/guide/en/elasticsearch/reference/8.19/cluster-nodes-stats.html)<br>[9.x · Get node statistics](https://www.elastic.co/docs/api/elasticsearch/v9/operation/operation-nodes-stats)<br>[9.x · Hot spotting 문제 해결](https://www.elastic.co/docs/troubleshoot/elasticsearch/hotspotting) |
 
 **판정 로직**
 
@@ -1675,7 +1710,7 @@ workload_skew_min_per_sec 미만인 tier 는 건너뛴다. replica 작업이 포
 | 임계값 | `undesired_shards_warn` = 1 — [도구] |
 | 필요 입력 | (allocation.json 또는 cat_allocation.txt) |
 | 근거 파일 | allocation.json / internal_desired_balance.json / internal_desired_balance.json |
-| 참고 문서 | [Unbalanced cluster 문제 해결](https://www.elastic.co/docs/troubleshoot/elasticsearch/troubleshooting-unbalanced-cluster)<br>[Size your shards](https://www.elastic.co/docs/deploy-manage/production-guidance/optimize-performance/size-shards) |
+| 참고 문서 | [8.19 · modules cluster](https://www.elastic.co/guide/en/elasticsearch/reference/8.19/modules-cluster.html)<br>[8.19 · size your shards](https://www.elastic.co/guide/en/elasticsearch/reference/8.19/size-your-shards.html)<br>[9.x · Cluster-level shard allocation and routing settings](https://www.elastic.co/docs/reference/elasticsearch/configuration-reference/cluster-level-shard-allocation-routing-settings)<br>[9.x · Unbalanced cluster 문제 해결](https://www.elastic.co/docs/troubleshoot/elasticsearch/troubleshooting-unbalanced-cluster)<br>[9.x · Size your shards](https://www.elastic.co/docs/deploy-manage/production-guidance/optimize-performance/size-shards) |
 
 **판정 로직**
 
@@ -1693,7 +1728,7 @@ desired balance 미수렴. 원하는 위치에 있지 않은 샤드(cat allocati
 | 임계값 | `recovery_rate_low_bytes` = 40MiB — [공식] indices.recovery.max_bytes_per_sec 기본값 40mb 이하 |
 | 필요 입력 | (cluster_settings.json) |
 | 근거 파일 | cluster_settings.json / recovery.json |
-| 참고 문서 | [복구(recovery) 설정](https://www.elastic.co/docs/reference/elasticsearch/configuration-reference/index-recovery-settings) |
+| 참고 문서 | [8.19 · recovery](https://www.elastic.co/guide/en/elasticsearch/reference/8.19/recovery.html)<br>[9.x · Index recovery settings](https://www.elastic.co/docs/reference/elasticsearch/configuration-reference/index-recovery-settings) |
 
 **판정 로직**
 
@@ -1713,7 +1748,7 @@ indices.recovery.max_bytes_per_sec 의 기본값(40mb)은 그 자체로 문제�
 | 임계값 | `top_n` = 15 — [도구] 근거 표 최대 행 수 |
 | 필요 입력 | (templates.json) 그리고 (index_templates.json) |
 | 근거 파일 | templates.json / index_templates.json |
-| 참고 문서 | [Templates](https://www.elastic.co/docs/manage-data/data-store/templates) |
+| 참고 문서 | [8.19 · indices get template](https://www.elastic.co/guide/en/elasticsearch/reference/8.19/indices-get-template.html)<br>[8.19 · index templates](https://www.elastic.co/guide/en/elasticsearch/reference/8.19/index-templates.html)<br>[9.x · Get index templates](https://www.elastic.co/docs/api/elasticsearch/v9/operation/operation-indices-get-index-template)<br>[9.x · Templates](https://www.elastic.co/docs/manage-data/data-store/templates) |
 
 **판정 로직**
 
@@ -1733,7 +1768,7 @@ composable 템플릿이 하나라도 매칭되면 레거시 템플릿은 적용�
 | 임계값 | `top_n` = 15 — [도구] 근거 표 최대 행 수 |
 | 필요 입력 | (settings.json) |
 | 근거 파일 | settings.json |
-| 참고 문서 | [Delaying allocation when a node leaves](https://www.elastic.co/docs/deploy-manage/distributed-architecture/shard-allocation-relocation-recovery/delaying-allocation-when-node-leaves) |
+| 참고 문서 | [8.19 · delayed allocation](https://www.elastic.co/guide/en/elasticsearch/reference/8.19/delayed-allocation.html)<br>[9.x · Delaying allocation when a node leaves](https://www.elastic.co/docs/deploy-manage/distributed-architecture/shard-allocation-relocation-recovery/delaying-allocation-when-node-leaves) |
 
 **판정 로직**
 
@@ -1751,7 +1786,7 @@ composable 템플릿이 하나라도 매칭되면 레거시 템플릿은 적용�
 | 임계값 | `hot_rolled_days_info` = 30 — [도구] ILM hot phase 에 남은 인덱스의 롤오버 후 경과일<br>`top_n` = 15 — [도구] 근거 표 최대 행 수 |
 | 필요 입력 | (ilm_explain.json) 그리고 (indices_stats.json) 그리고 (indices.json 또는 shards.json 또는 cat_shards.txt) |
 | 근거 파일 | commercial/ilm_explain.json / commercial/ilm_policies.json / indices_stats.json |
-| 참고 문서 | [인덱스 수명 주기(phase)](https://www.elastic.co/docs/manage-data/lifecycle/index-lifecycle-management/index-lifecycle)<br>[데이터 tier](https://www.elastic.co/docs/manage-data/lifecycle/data-tiers) |
+| 참고 문서 | [8.19 · data tiers](https://www.elastic.co/guide/en/elasticsearch/reference/8.19/data-tiers.html)<br>[8.19 · ilm index lifecycle](https://www.elastic.co/guide/en/elasticsearch/reference/8.19/ilm-index-lifecycle.html)<br>[9.x · Elasticsearch data tiers: hot, warm, cold, and frozen storage explained](https://www.elastic.co/docs/manage-data/lifecycle/data-tiers)<br>[9.x · 인덱스 수명 주기(phase)](https://www.elastic.co/docs/manage-data/lifecycle/index-lifecycle-management/index-lifecycle) |
 
 **판정 로직**
 
@@ -1772,7 +1807,7 @@ ILM 정책별로 묶고 다음 phase 와 그 min_age 를 함께 보여 준다. m
 | 임계값 | `cost_replicas_min` = 2 — [도구] 검색 없는 인덱스를 보고하는 replica 수<br>`top_n` = 15 — [도구] 근거 표 최대 행 수 |
 | 필요 입력 | (settings.json) 그리고 (indices_stats.json) |
 | 근거 파일 | settings.json / indices_stats.json |
-| 참고 문서 | [클러스터, 노드, 샤드](https://www.elastic.co/docs/deploy-manage/distributed-architecture/clusters-nodes-shards) |
+| 참고 문서 | [8.19 · index modules](https://www.elastic.co/guide/en/elasticsearch/reference/8.19/index-modules.html)<br>[8.19 · cluster stats](https://www.elastic.co/guide/en/elasticsearch/reference/8.19/cluster-stats.html)<br>[9.x · General index settings](https://www.elastic.co/docs/reference/elasticsearch/index-settings/index-modules)<br>[9.x · 클러스터, 노드, 샤드](https://www.elastic.co/docs/deploy-manage/distributed-architecture/clusters-nodes-shards) |
 
 **판정 로직**
 
@@ -1794,7 +1829,7 @@ indices_stats total.search.query_total 이 0 인 것. data 노드가 replica + 1
 | 임계값 | `tier_gap_pct` = 30 — [도구] hot 과 차가운 tier 의 디스크 사용률 차이(포인트)<br>`tier_hot_used_pct` = 70 — [도구] 차가운 tier 와 비교를 시작하는 hot tier 디스크 사용률<br>`tier_idle_used_pct` = 20 — [도구] 차가운 tier 사용률이 이보다 낮으면 대부분 비어 있는 것으로 봄 |
 | 필요 입력 | (nodes_stats.json) |
 | 근거 파일 | nodes_stats.json |
-| 참고 문서 | [데이터 tier](https://www.elastic.co/docs/manage-data/lifecycle/data-tiers)<br>[인덱스 수명 주기(phase)](https://www.elastic.co/docs/manage-data/lifecycle/index-lifecycle-management/index-lifecycle) |
+| 참고 문서 | [8.19 · data tiers](https://www.elastic.co/guide/en/elasticsearch/reference/8.19/data-tiers.html)<br>[8.19 · ilm index lifecycle](https://www.elastic.co/guide/en/elasticsearch/reference/8.19/ilm-index-lifecycle.html)<br>[9.x · Elasticsearch data tiers: hot, warm, cold, and frozen storage explained](https://www.elastic.co/docs/manage-data/lifecycle/data-tiers)<br>[9.x · 인덱스 수명 주기(phase)](https://www.elastic.co/docs/manage-data/lifecycle/index-lifecycle-management/index-lifecycle) |
 
 **판정 로직**
 
@@ -1814,8 +1849,8 @@ hot 디스크가 감당하는 것보다 늦게 데이터가 옮겨진다는 뜻�
 | 가능 심각도 | 주의, 참고 |
 | 임계값 | `disk_projection_days_warn` = 30 — [도구]<br>`ingest_window_days` = 7 — [도구] 하루 수집량 추정에 쓰는 최근 인덱스 기간(일) |
 | 필요 입력 | (settings.json) 그리고 (indices_stats.json) 그리고 (nodes_stats.json) |
-| 근거 파일 | settings.json / indices_stats.json / nodes_stats.json |
-| 참고 문서 | [데이터 tier](https://www.elastic.co/docs/manage-data/lifecycle/data-tiers) |
+| 근거 파일 | settings.json / indices_stats.json / nodes_stats.json / commercial/data_stream.json / commercial/ilm_explain.json / commercial/ilm_policies.json |
+| 참고 문서 | [8.19 · modules cluster](https://www.elastic.co/guide/en/elasticsearch/reference/8.19/modules-cluster.html)<br>[8.19 · data tiers](https://www.elastic.co/guide/en/elasticsearch/reference/8.19/data-tiers.html)<br>[9.x · Monitoring and retention on ECH and ECE](https://www.elastic.co/docs/deploy-manage/monitor/stack-monitoring/ece-ech-stack-monitoring)<br>[9.x · Cluster-level shard allocation and routing settings](https://www.elastic.co/docs/reference/elasticsearch/configuration-reference/cluster-level-shard-allocation-routing-settings)<br>[9.x · Elasticsearch data tiers: hot, warm, cold, and frozen storage explained](https://www.elastic.co/docs/manage-data/lifecycle/data-tiers) |
 
 **판정 로직**
 
@@ -1838,7 +1873,7 @@ retention 이나 frozen_after 가 있고, 그 지연이 클러스터에서 가�
 (더 길면 아직 아무것도 빠지기 시작하지 않은 것, 예: 보존 기간이 긴 젊은 클러스터). shrink·downsample 사본은 마운트처럼 백킹 인덱스 이름의
 날짜로 둔다(downsample 사본은 수집량보다 작으므로 하한값).
 write 대상은 명시적인 것과 샤드 시작 이후 쓰기가 있었던 인덱스다. 비교 모드(DIF-008)는
-실제 증가량을 잰다.
+실제 증가량을 잰다. 표에는 기여도도 표시합니다. ECH에서 추정에 포함된 모니터링 스트림이 elastic-cloud-logs 정책을 실제로 사용하며 delete 단계가 없을 때만 안내합니다.
 
 ### COST-005 — 데이터 종류별 저장량
 
@@ -1849,7 +1884,7 @@ write 대상은 명시적인 것과 샤드 시작 이후 쓰기가 있었던 인
 | 가능 심각도 | 참고 |
 | 필요 입력 | (indices_stats.json) |
 | 근거 파일 | indices_stats.json / commercial/data_stream.json / indices.json |
-| 참고 문서 | [데이터 스트림 이름 규칙](https://www.elastic.co/docs/reference/fleet/data-streams)<br>[데이터 tier](https://www.elastic.co/docs/manage-data/lifecycle/data-tiers) |
+| 참고 문서 | [8.19 · data tiers](https://www.elastic.co/guide/en/elasticsearch/reference/8.19/data-tiers.html)<br>[8.19 · data streams](https://www.elastic.co/guide/en/elasticsearch/reference/8.19/data-streams.html)<br>[9.x · Elasticsearch data tiers: hot, warm, cold, and frozen storage explained](https://www.elastic.co/docs/manage-data/lifecycle/data-tiers)<br>[9.x · 데이터 스트림 이름 규칙](https://www.elastic.co/docs/reference/fleet/data-streams) |
 
 **판정 로직**
 
@@ -1871,7 +1906,7 @@ synthetics), 보안 알림, system, 기타 데이터 스트림, 기타 인덱스
 | 임계값 | `heap_used_pct_crit` = 85 — [공식] 조치가 필요한 JVM memory pressure(high JVM memory pressure 가이드)<br>`size_idle_cpu_pct` = 20 — [도구] tier 의 모든 노드 CPU 가 이보다 낮으면 여유 큼 후보<br>`size_idle_disk_pct` = 30 — [도구] ... 그리고 디스크 사용률이 이보다 낮음(frozen 제외)<br>`size_idle_heap_pct` = 50 — [도구] ... 그리고 heap 사용률이 이보다 낮음<br>`size_idle_load_per_cpu` = 0.3 — [도구] ... 그리고 load15/CPU 가 이보다 낮음<br>`tier_cpu_pct_warn` = 75 — [도구] tier 전체 포화 판정 CPU% |
 | 필요 입력 | (nodes_stats.json) |
 | 근거 파일 | nodes_stats.json |
-| 참고 문서 | [데이터 tier](https://www.elastic.co/docs/manage-data/lifecycle/data-tiers) |
+| 참고 문서 | [8.19 · data tiers](https://www.elastic.co/guide/en/elasticsearch/reference/8.19/data-tiers.html)<br>[9.x · Elasticsearch data tiers: hot, warm, cold, and frozen storage explained](https://www.elastic.co/docs/manage-data/lifecycle/data-tiers) |
 
 **판정 로직**
 
@@ -1887,6 +1922,69 @@ size_idle_heap_pct, 디스크 < size_idle_disk_pct(frozen 은 디스크 제외)�
 
 ## 운영 · 보안
 
+### ILM-010 — 다음 세대에 적용되는 최소 수명 주기
+
+| 항목 | 내용 |
+| --- | --- |
+| 함수 | `ops.r_minimum_lifecycle` |
+| 근거 구분 | 사실 보고 |
+| 가능 심각도 | 참고 |
+| 임계값 | `top_n` = 15 — [도구] 근거 표 최대 행 수 |
+| 필요 입력 | (data_stream.json) |
+| 근거 파일 | commercial/data_stream.json |
+| 참고 문서 | [9.x · Minimum lifecycles for time series data stream](https://www.elastic.co/docs/manage-data/lifecycle/data-stream/dlm-minimum-lifecycle) |
+
+**판정 로직**
+
+9.6.x(ILM-010). 명시적 lifecycle 없이 minimum_lifecycle_enabled=true이고 next_generation_managed_by=Data stream lifecycle인 스트림을 표시합니다. 다음 세대에만 해당합니다.
+
+### ING-003 — Ingest pipeline 개수와 생성 한도
+
+| 항목 | 내용 |
+| --- | --- |
+| 함수 | `ops.r_pipeline_limit` |
+| 근거 구분 | 공식 기준 |
+| 가능 심각도 | 주의, 참고 |
+| 필요 입력 | (pipelines.json) |
+| 근거 파일 | pipelines.json / cluster_settings.json / cluster_settings_defaults.json / nodes.json |
+| 참고 문서 | [9.x · Ingest settings](https://www.elastic.co/docs/reference/elasticsearch/configuration-reference/ingest-settings) |
+
+**판정 로직**
+
+9.6.x(ING-003). pipeline 수가 확인된 한도 이상이면 주의, 문서 기본값과만 비교하면 참고입니다. 바이트 크기는 추정하지 않습니다.
+
+### IDX-016 — 지원 중단 예정인 index.number_of_routing_shards
+
+| 항목 | 내용 |
+| --- | --- |
+| 함수 | `ops.r_routing_deprecation` |
+| 근거 구분 | 사실 보고 |
+| 가능 심각도 | 참고 |
+| 임계값 | `top_n` = 15 — [도구] 근거 표 최대 행 수 |
+| 필요 입력 | (settings.json 또는 index_templates.json 또는 component_templates.json 또는 templates.json) |
+| 근거 파일 | settings.json / index_templates.json / component_templates.json / templates.json |
+| 참고 문서 | [8.19 · index modules](https://www.elastic.co/guide/en/elasticsearch/reference/8.19/index-modules.html)<br>[9.x · Elasticsearch deprecations](https://www.elastic.co/docs/release-notes/elasticsearch/deprecations)<br>[9.x · General index settings](https://www.elastic.co/docs/reference/elasticsearch/index-settings/index-modules) |
+
+**판정 로직**
+
+9.6.x(IDX-016). 사용자 인덱스의 settings에 기록된 index.number_of_routing_shards를 표시합니다. defaults와 마운트된 스냅샷은 제외하며 기존 인덱스의 라우팅 방식은 추정하지 않습니다. 인덱스·컴포넌트·레거시 템플릿의 명시값은 별도로 집계합니다.
+
+### SNP-008 — 지원 중단 예정인 S3 옵션 disable_chunked_encoding
+
+| 항목 | 내용 |
+| --- | --- |
+| 함수 | `ops.r_s3_deprecation` |
+| 근거 구분 | 사실 보고 |
+| 가능 심각도 | 참고 |
+| 임계값 | `top_n` = 15 — [도구] 근거 표 최대 행 수 |
+| 필요 입력 | (repositories.json 또는 nodes.json) |
+| 근거 파일 | repositories.json / nodes.json |
+| 참고 문서 | [9.x · Elasticsearch deprecations](https://www.elastic.co/docs/release-notes/elasticsearch/deprecations) |
+
+**판정 로직**
+
+9.6.x(SNP-008). S3 저장소 또는 s3.client.<name>에 명시된 disable_chunked_encoding 값을 false도 포함해 표시합니다.
+
 ### OPS-007 — 모니터링 구성 확인 필요
 
 | 항목 | 내용 |
@@ -1897,6 +1995,7 @@ size_idle_heap_pct, 디스크 < size_idle_disk_pct(frozen 은 디스크 제외)�
 | 임계값 | `top_n` = 15 — [도구] 근거 표 최대 행 수 |
 | 필요 입력 | (indices_stats.json) |
 | 근거 파일 | indices_stats.json / indices_stats.json / cluster_settings.json |
+| 참고 문서 | [8.19 · monitoring settings](https://www.elastic.co/guide/en/elasticsearch/reference/8.19/monitoring-settings.html)<br>[9.x · Monitoring and retention on ECH and ECE](https://www.elastic.co/docs/deploy-manage/monitor/stack-monitoring/ece-ech-stack-monitoring)<br>[9.x · Monitoring settings](https://www.elastic.co/docs/reference/elasticsearch/configuration-reference/monitoring-settings) |
 
 **판정 로직**
 
@@ -1918,10 +2017,11 @@ size_idle_heap_pct, 디스크 < size_idle_disk_pct(frozen 은 디스크 제외)�
 | 임계값 | `license_expiry_days_crit` = 30 — [도구]<br>`license_expiry_days_warn` = 90 — [도구] |
 | 필요 입력 | (licenses.json) |
 | 근거 파일 | licenses.json |
+| 참고 문서 | [8.19 · get license](https://www.elastic.co/guide/en/elasticsearch/reference/8.19/get-license.html)<br>[9.x · Get license information](https://www.elastic.co/docs/api/elasticsearch/v9/operation/operation-license-get) |
 
 **판정 로직**
 
-license.status != active → 치명. trial 라이선스(최대 30일)는 기간 중 주의. 만료까지 <= license_expiry_days_crit 일 → 치명, <= warn 일 → 주의, 그 외 정상. 기준 시각은 번들 수집 시각.
+license.status != active → 치명. trial 라이선스(최대 30일)는 기간 중 주의. 만료까지 <= license_expiry_days_crit 일 → 치명, <= warn 일 → 주의, 그 외 정상. 기준 시각은 번들 수집 시각. 라이선스 상태가 없으면 판정하지 않습니다.
 
 ### SNP-001, SNP-002, SNP-007, SNP-003, SNP-004, SNP-006, SNP-005 — 스냅샷 저장소 미설정
 
@@ -1932,8 +2032,9 @@ license.status != active → 치명. trial 라이선스(최대 30일)는 기간 
 | 근거 구분 | 도구 판단 / 사실 보고 |
 | 가능 심각도 | 치명, 주의, 참고, 정상 |
 | 임계값 | `snapshot_age_hours_crit` = 168 — [도구] 7일<br>`snapshot_age_hours_warn` = 36 — [도구] 최근 스냅샷 경과 시간<br>`snapshot_failed_warn` = 1 — [도구]<br>`top_n` = 15 — [도구] 근거 표 최대 행 수 |
-| 필요 입력 | (repositories.json 또는 snapshot.json) |
+| 필요 입력 | (repositories.json 또는 snapshot.json 또는 slm_policies.json 또는 slm_stats.json 또는 slm_status.json) |
 | 근거 파일 | commercial/slm_policies.json / commercial/slm_stats.json / commercial/slm_status.json / repositories.json / snapshot.json |
+| 참고 문서 | [8.19 · snapshot restore](https://www.elastic.co/guide/en/elasticsearch/reference/8.19/snapshot-restore.html)<br>[8.19 · slm api get policy](https://www.elastic.co/guide/en/elasticsearch/reference/8.19/slm-api-get-policy.html)<br>[8.19 · slm api get status](https://www.elastic.co/guide/en/elasticsearch/reference/8.19/slm-api-get-status.html)<br>[8.19 · slm api get stats](https://www.elastic.co/guide/en/elasticsearch/reference/8.19/slm-api-get-stats.html)<br>[9.x · Snapshot and restore](https://www.elastic.co/docs/deploy-manage/tools/snapshot-and-restore)<br>[9.x · Get policy information](https://www.elastic.co/docs/api/elasticsearch/v9/operation/operation-slm-get-lifecycle)<br>[9.x · Get the snapshot lifecycle management status](https://www.elastic.co/docs/api/elasticsearch/v9/operation/operation-slm-get-status)<br>[9.x · Get snapshot lifecycle management statistics](https://www.elastic.co/docs/api/elasticsearch/v9/operation/operation-slm-get-stats) |
 
 **판정 로직**
 
@@ -1949,11 +2050,12 @@ license.status != active → 치명. trial 라이선스(최대 30일)는 기간 
 | 가능 심각도 | 치명, 주의, 참고 |
 | 임계값 | `top_n` = 15 — [도구] 근거 표 최대 행 수 |
 | 필요 입력 | (ilm_explain.json 또는 ilm_status.json) |
-| 근거 파일 | commercial/ilm_explain.json / commercial/ilm_status.json |
+| 근거 파일 | commercial/ilm_explain.json / commercial/ilm_explain.json / settings.json / commercial/data_stream.json / indices_stats.json / commercial/ilm_status.json |
+| 참고 문서 | [8.19 · ilm get status](https://www.elastic.co/guide/en/elasticsearch/reference/8.19/ilm-get-status.html)<br>[8.19 · ilm explain lifecycle](https://www.elastic.co/guide/en/elasticsearch/reference/8.19/ilm-explain-lifecycle.html)<br>[9.x · Get the ILM status](https://www.elastic.co/docs/api/elasticsearch/v9/operation/operation-ilm-get-status)<br>[9.x · Explain the lifecycle state](https://www.elastic.co/docs/api/elasticsearch/v9/operation/operation-ilm-explain-lifecycle) |
 
 **판정 로직**
 
-ILM operation_mode != RUNNING → 주의(ILM-001). ilm_explain 의 step=ERROR 또는 failed_step 존재 → 롤오버 관련 단계 실패가 있으면 치명, 그 외(삭제·축소·이동 단계, write index 삭제 실패 등)는 주의(ILM-002). ILM 미적용(managed=false) 사용자 인덱스 중 primary > 10GB → 참고(ILM-003). data stream lifecycle 이 관리하는 인덱스는 미적용으로 세지 않는다. 더 이상 쓰지 않는(롤오버된) 인덱스의 롤오버 단계 오류는 치명이 아니라 주의다.
+ILM operation_mode != RUNNING → 주의(ILM-001). ilm_explain 의 step=ERROR 또는 failed_step 존재 → 롤오버 관련 단계 실패가 있으면 치명, 그 외(삭제·축소·이동 단계, write index 삭제 실패 등)는 주의(ILM-002). ILM 미적용(managed=false) 사용자 인덱스 중 primary > 10GB → 참고(ILM-003). data stream lifecycle 이 관리하는 인덱스는 미적용으로 세지 않는다. 더 이상 쓰지 않는(롤오버된) 인덱스의 롤오버 단계 오류는 치명이 아니라 주의다. 9.6부터 ILM-003에서 lookup 인덱스를 제외합니다.
 
 ### ML-001, ML-002 — Transform 실패 상태
 
@@ -1966,6 +2068,7 @@ ILM operation_mode != RUNNING → 주의(ILM-001). ilm_explain 의 step=ERROR �
 | 임계값 | `top_n` = 15 — [도구] 근거 표 최대 행 수 |
 | 필요 입력 | (transform_stats.json 또는 ml_stats.json 또는 ml_anomaly_detectors.json) |
 | 근거 파일 | commercial/ml_stats.json / commercial/transform_stats.json |
+| 참고 문서 | [8.19 · ml get job stats](https://www.elastic.co/guide/en/elasticsearch/reference/8.19/ml-get-job-stats.html)<br>[8.19 · ml get datafeed stats](https://www.elastic.co/guide/en/elasticsearch/reference/8.19/ml-get-datafeed-stats.html)<br>[8.19 · get transform stats](https://www.elastic.co/guide/en/elasticsearch/reference/8.19/get-transform-stats.html)<br>[9.x · Get anomaly detection job stats](https://www.elastic.co/docs/api/elasticsearch/v9/operation/operation-ml-get-job-stats)<br>[9.x · Get datafeed stats](https://www.elastic.co/docs/api/elasticsearch/v9/operation/operation-ml-get-datafeed-stats)<br>[9.x · Get transform stats](https://www.elastic.co/docs/api/elasticsearch/v9/operation/operation-transform-get-transform-stats) |
 
 **판정 로직**
 
@@ -1982,6 +2085,7 @@ job 통계(commercial/ml_stats.json, GET _ml/anomaly_detectors/_stats)에 있으
 | 임계값 | `cert_expiry_days_crit` = 30 — [도구]<br>`cert_expiry_days_warn` = 90 — [도구] |
 | 필요 입력 | (ssl_certs.json) |
 | 근거 파일 | ssl_certs.json |
+| 참고 문서 | [8.19 · security api ssl](https://www.elastic.co/guide/en/elasticsearch/reference/8.19/security-api-ssl.html)<br>[9.x · Get SSL certificates](https://www.elastic.co/docs/api/elasticsearch/v9/operation/operation-ssl-certificates) |
 
 **판정 로직**
 
@@ -1998,6 +2102,7 @@ ECH/ECE/ECK 에서는 플랫폼이 인증서를 관리하므로 안내에 그렇
 | 가능 심각도 | 치명, 주의, 정상 |
 | 필요 입력 | (xpack.json) |
 | 근거 파일 | commercial/xpack.json |
+| 참고 문서 | [8.19 · security settings](https://www.elastic.co/guide/en/elasticsearch/reference/8.19/security-settings.html)<br>[9.x · Security settings](https://www.elastic.co/docs/reference/elasticsearch/configuration-reference/security-settings) |
 
 **판정 로직**
 
@@ -2013,6 +2118,7 @@ xpack security.enabled=false → 치명. 모든 노드가 HTTP 와 transport 를
 | 가능 심각도 | 참고 |
 | 필요 입력 | (geoip_stats.json) |
 | 근거 파일 | geoip_stats.json |
+| 참고 문서 | [8.19 · geoip stats api](https://www.elastic.co/guide/en/elasticsearch/reference/8.19/geoip-stats-api.html)<br>[9.x · Get GeoIP statistics](https://www.elastic.co/docs/api/elasticsearch/v9/operation/operation-ingest-geo-ip-stats) |
 
 **판정 로직**
 
@@ -2031,6 +2137,7 @@ processor 가 더 이상 쓰지 않으므로 그 조회는 위치 필드를 추�
 | 가능 심각도 | 주의, 참고 |
 | 필요 입력 | (ccr_stats.json) |
 | 근거 파일 | commercial/ccr_stats.json |
+| 참고 문서 | [8.19 · ccr get stats](https://www.elastic.co/guide/en/elasticsearch/reference/8.19/ccr-get-stats.html)<br>[9.x · Get cross-cluster replication stats](https://www.elastic.co/docs/api/elasticsearch/v9/operation/operation-ccr-stats) |
 
 **판정 로직**
 
@@ -2049,6 +2156,7 @@ follower task 별 누적값이므로, 이 카운터만 있는 샤드는 참고�
 | 임계값 | `search_expensive_share_warn` = 10 — [도구] 비용이 큰 쿼리 유형의 검색 대비 비중(%) |
 | 필요 입력 | (cluster_stats.json) |
 | 근거 파일 | cluster_stats.json (indices.search) |
+| 참고 문서 | [8.19 · indices stats](https://www.elastic.co/guide/en/elasticsearch/reference/8.19/indices-stats.html)<br>[9.x · Get index statistics](https://www.elastic.co/docs/api/elasticsearch/v9/operation/operation-indices-stats) |
 
 **판정 로직**
 
@@ -2068,6 +2176,7 @@ runtime_mappings·script_fields)의 사용 비중이 search_expensive_share_warn
 | 임계값 | `disk_io_busy_pct_warn` = 60 — [도구] 기동 이후 평균 디스크 사용률 |
 | 필요 입력 | (nodes_stats.json) |
 | 근거 파일 | nodes_stats.json (fs.io_stats) |
+| 참고 문서 | [8.19 · cluster nodes stats](https://www.elastic.co/guide/en/elasticsearch/reference/8.19/cluster-nodes-stats.html)<br>[9.x · Get node statistics](https://www.elastic.co/docs/api/elasticsearch/v9/operation/operation-nodes-stats) |
 
 **판정 로직**
 
@@ -2094,7 +2203,7 @@ Elastic Cloud / ECE / ECK 에서는 같은 호스트의 다른 컨테이너가 �
 | 임계값 | `mapping_fields_near_limit_pct` = 90 — [도구] total_fields.limit 대비 필드 수<br>`nested_fields_near_limit_pct` = 80 — [도구] nested_fields.limit 대비 nested 필드 수<br>`top_n` = 15 — [도구] 근거 표 최대 행 수 |
 | 필요 입력 | (mapping.json) |
 | 근거 파일 | mapping.json / mapping.json / settings.json |
-| 참고 문서 | [Mapping limit settings](https://www.elastic.co/docs/reference/elasticsearch/index-settings/mapping-limit)<br>[fielddata mapping parameter](https://www.elastic.co/docs/reference/elasticsearch/mapping-reference/text#fielddata-mapping-param) |
+| 참고 문서 | [8.19 · mapping settings limit](https://www.elastic.co/guide/en/elasticsearch/reference/8.19/mapping-settings-limit.html)<br>[8.19 · indices get mapping](https://www.elastic.co/guide/en/elasticsearch/reference/8.19/indices-get-mapping.html)<br>[8.19 · text](https://www.elastic.co/guide/en/elasticsearch/reference/8.19/text.html)<br>[9.x · Mapping limit settings](https://www.elastic.co/docs/reference/elasticsearch/index-settings/mapping-limit)<br>[9.x · Get mapping definitions](https://www.elastic.co/docs/api/elasticsearch/v9/operation/operation-indices-get-mapping)<br>[9.x · fielddata mapping parameter](https://www.elastic.co/docs/reference/elasticsearch/mapping-reference/text#fielddata-mapping-param) |
 
 **판정 로직**
 
@@ -2119,7 +2228,7 @@ text 필드의 fielddata=true → 주의(MAP-005). nested 필드 수 >= nested_f
 | 임계값 | `top_n` = 15 — [도구] 근거 표 최대 행 수<br>`vector_dim_quantize_warn` = 384 — [공식] 384차원 이상 float 벡터는 양자화 권장 |
 | 필요 입력 | (mapping.json) |
 | 근거 파일 | mapping.json |
-| 참고 문서 | [Tune approximate kNN search](https://www.elastic.co/docs/deploy-manage/production-guidance/optimize-performance/approximate-knn-search) |
+| 참고 문서 | [8.19 · dense vector](https://www.elastic.co/guide/en/elasticsearch/reference/8.19/dense-vector.html)<br>[8.19 · knn search](https://www.elastic.co/guide/en/elasticsearch/reference/8.19/knn-search.html)<br>[9.x · Dense vector field type](https://www.elastic.co/docs/reference/elasticsearch/mapping-reference/dense-vector)<br>[9.x · Tune approximate kNN search](https://www.elastic.co/docs/deploy-manage/production-guidance/optimize-performance/approximate-knn-search) |
 
 **판정 로직**
 
@@ -2130,31 +2239,22 @@ index: false 인 필드는 HNSW 그래프가 없어 건너뛰며, dense_vector �
 (index version 8_500_0_00 미만)에서 index 파라미터가 없는 필드도 건너뛴다. 8.12 미만에는 양자화 타입이 없어 판정하지 않는다.
 템플릿 기준 판정(VEC-002)을 실제 인덱스로 보완한다.
 
-### ILM-004, ILM-005, ILM-007, ILM-006 — 크기 기준 없이 롤오버하는 ILM 정책
+### ILM-004, ILM-005, ILM-007, ILM-006 — rollover 크기 조건이 없는 ILM 정책
 
 | 항목 | 내용 |
 | --- | --- |
 | 함수 | `deep.r_ilm_policies` |
-| 판정 항목 | ILM-004 크기 기준 없이 롤오버하는 ILM 정책 / ILM-005 롤오버 샤드 크기 기준이 권장 상한 초과 / ILM-007 효과 없는 max_primary_shard_docs 설정 / ILM-006 삭제 단계가 없는 ILM 정책 |
-| 근거 구분 | 공식 기준 / 사실 보고 |
+| 판정 항목 | ILM-004 rollover 크기 조건이 없는 ILM 정책 / ILM-005 롤오버 샤드 크기 기준이 권장 상한 초과 / ILM-007 효과 없는 max_primary_shard_docs 설정 / ILM-006 삭제 단계가 없는 ILM 정책 |
+| 근거 구분 | 공식 기준 / 도구 판단 / 사실 보고 |
 | 가능 심각도 | 주의, 참고 |
 | 임계값 | `ilm_implicit_max_shard_docs` = 200,000,000 — [공식] 샤드당 2억건이면 rollover 가 항상 실행됨. 더 큰 값은 효과 없음<br>`ilm_rollover_max_shard_gb` = 50 — [공식] 롤오버 샤드 크기 권장 상한<br>`top_n` = 15 — [도구] 근거 표 최대 행 수 |
 | 필요 입력 | (ilm_policies.json) |
-| 근거 파일 | commercial/ilm_policies.json |
-| 참고 문서 | [Rollover (ILM)](https://www.elastic.co/docs/reference/elasticsearch/index-lifecycle-actions/ilm-rollover)<br>[Size your shards](https://www.elastic.co/docs/deploy-manage/production-guidance/optimize-performance/size-shards) |
+| 근거 파일 | commercial/ilm_policies.json / commercial/data_stream.json / commercial/ilm_explain.json / settings.json |
+| 참고 문서 | [8.19 · ilm rollover](https://www.elastic.co/guide/en/elasticsearch/reference/8.19/ilm-rollover.html)<br>[8.19 · size your shards](https://www.elastic.co/guide/en/elasticsearch/reference/8.19/size-your-shards.html)<br>[9.x · Rollover](https://www.elastic.co/docs/reference/elasticsearch/index-lifecycle-actions/ilm-rollover)<br>[9.x · Size your shards](https://www.elastic.co/docs/deploy-manage/production-guidance/optimize-performance/size-shards) |
 
 **판정 로직**
 
-사용자 인덱스가 쓰는 ILM 정책의 롤오버·삭제 구성.
-
-hot 롤오버에 max_primary_shard_size(또는 max_size)가 없으면 주의(ILM-004): 공식 권장은 샤드 크기 기준 롤오버이며,
-max_age 단독이면 수집량에 따라 작은 인덱스가 쌓인다(OVS-002 의 원인). 데이터 스트림이 쓰는 정책에 rollover 자체가
-없으면 ILM-004 에 함께 표시한다: 그 데이터 스트림은 rollover 하지 않아 write index 가 끝없이 커지고
-이전 backing index 가 있으면 delete 단계가 실패한다(유일한 backing index 면 스트림 전체를 삭제). data stream lifecycle 이 관리하는
-데이터 스트림은 여기서 정책 사용자로 세지 않는다. max_primary_shard_size > 50GB 면 주의(ILM-005).
-delete 단계가 없으면 참고(ILM-006, 보존 기간 무제한). Elastic 관리 정책(_meta.managed=true)도 똑같이 확인하고 표에 "(Elastic 관리)" 로 표시한다.
-max_primary_shard_docs 가 200,000,000 을 넘으면 참고(ILM-007): 8.8 부터 rollover 는 샤드당 2억건에서 항상 실행되므로 더 큰
-값은 효과가 없다(공식). 8.8 미만에는 이런 암묵 조건이 없으므로 ILM-007 을 내지 않는다.
+데이터 스트림 수명 주기가 관리하는 인덱스와 9.6.x lookup 인덱스를 제외합니다. 다음 관리 주체가 DLM 또는 Unmanaged인 스트림 이름도 제외합니다. 크기 조건이 없거나 스트림의 rollover 작업이 없으면 ILM-004, max_primary_shard_size가 ilm_rollover_max_shard_gb 초과이면 ILM-005, delete 단계가 없으면 ILM-006입니다. 외부 관리 작업 유무는 알 수 없습니다. 8.8부터 ILM-007은 max_primary_shard_docs가 내장 상한 2억을 초과하는지 확인합니다. ILM-004는 대상 정책이 모두 관리형으로 표시되면 참고, 그 외에는 주의로 표시합니다.
 
 ### ILM-008, ILM-009 — force merge 여유 디스크 부족
 
@@ -2167,7 +2267,7 @@ max_primary_shard_docs 가 200,000,000 을 넘으면 참고(ILM-007): 8.8 부터
 | 임계값 | `forcemerge_free_space_factor` = 3 — [공식] max_num_segments=1 은 shard 크기의 최대 3배 여유 공간이 필요할 수 있음<br>`forcemerge_stuck_hours` = 24 — [도구] force merge 단계에 이 시간 이상 머물면 보고<br>`top_n` = 15 — [도구] 근거 표 최대 행 수 |
 | 필요 입력 | (ilm_policies.json 또는 ilm_explain.json) 그리고 (nodes_stats.json) |
 | 근거 파일 | commercial/ilm_explain.json / nodes_stats.json / commercial/ilm_policies.json / nodes_stats.json / indices.json |
-| 참고 문서 | [Force merge API](https://www.elastic.co/docs/api/doc/elasticsearch/operation/operation-indices-forcemerge)<br>[Force merge (ILM)](https://www.elastic.co/docs/reference/elasticsearch/index-lifecycle-actions/ilm-forcemerge) |
+| 참고 문서 | [8.19 · ilm forcemerge](https://www.elastic.co/guide/en/elasticsearch/reference/8.19/ilm-forcemerge.html)<br>[8.19 · indices forcemerge](https://www.elastic.co/guide/en/elasticsearch/reference/8.19/indices-forcemerge.html)<br>[9.x · Force merge](https://www.elastic.co/docs/reference/elasticsearch/index-lifecycle-actions/ilm-forcemerge)<br>[9.x · Force merge API](https://www.elastic.co/docs/api/elasticsearch/v9/operation/operation-indices-forcemerge) |
 
 **판정 로직**
 
@@ -2193,7 +2293,7 @@ data 노드의 force_merge pool 크기와 대기 건수를 함께 표시한다. 
 | 가능 심각도 | 주의 |
 | 필요 입력 | (cluster_state.json) |
 | 근거 파일 | cluster_state.json |
-| 참고 문서 | [Voting configuration exclusions](https://www.elastic.co/docs/api/doc/elasticsearch/operation/operation-cluster-post-voting-config-exclusions) |
+| 참고 문서 | [8.19 · voting config exclusions](https://www.elastic.co/guide/en/elasticsearch/reference/8.19/voting-config-exclusions.html)<br>[8.19 · modules discovery quorums](https://www.elastic.co/guide/en/elasticsearch/reference/8.19/modules-discovery-quorums.html)<br>[9.x · Update voting configuration exclusions](https://www.elastic.co/docs/api/elasticsearch/v9/operation/operation-cluster-post-voting-config-exclusions)<br>[9.x · Quorum-based decision making](https://www.elastic.co/docs/deploy-manage/distributed-architecture/discovery-cluster-formation/modules-discovery-quorums) |
 
 **판정 로직**
 
@@ -2210,7 +2310,7 @@ cluster_state 의 voting_config_exclusions 가 비어 있지 않으면 주의(CL
 | 가능 심각도 | 치명, 주의, 참고 |
 | 필요 입력 | (nodes_shutdown_status.json) |
 | 근거 파일 | commercial/nodes_shutdown_status.json |
-| 참고 문서 | [Node shutdown API](https://www.elastic.co/docs/api/doc/elasticsearch/group/endpoint-shutdown) |
+| 참고 문서 | [8.19 · get shutdown](https://www.elastic.co/guide/en/elasticsearch/reference/8.19/get-shutdown.html)<br>[9.x · Add and remove Elasticsearch nodes on self-managed clusters](https://www.elastic.co/docs/deploy-manage/maintenance/add-and-remove-elasticsearch-nodes) |
 
 **판정 로직**
 
@@ -2230,6 +2330,7 @@ REMOVE, REPLACE, SIGTERM 레코드가 그렇다. RESTART 레코드는 할당을 
 | 임계값 | `top_n` = 15 — [도구] 근거 표 최대 행 수 |
 | 필요 입력 | (shard_stores.json) |
 | 근거 파일 | shard_stores.json |
+| 참고 문서 | [8.19 · indices shards stores](https://www.elastic.co/guide/en/elasticsearch/reference/8.19/indices-shards-stores.html)<br>[9.x · Get index shard stores](https://www.elastic.co/docs/api/elasticsearch/v9/operation/operation-indices-shard-stores) |
 
 **판정 로직**
 
@@ -2245,6 +2346,7 @@ shard_stores 에 store_exception 이 있는 샤드 사본(IDX-012). 손상 징�
 | 가능 심각도 | 주의 |
 | 필요 입력 | (remote_cluster_info.json) |
 | 근거 파일 | remote_cluster_info.json |
+| 참고 문서 | [8.19 · cluster remote info](https://www.elastic.co/guide/en/elasticsearch/reference/8.19/cluster-remote-info.html)<br>[9.x · Get remote cluster information](https://www.elastic.co/docs/api/elasticsearch/v9/operation/operation-cluster-remote-info) |
 
 **판정 로직**
 
@@ -2260,6 +2362,7 @@ remote_cluster_info 에서 connected=false 인 원격 클러스터 → 주의(OP
 | 임계값 | `frozen_cache_turnover_per_day` = 1.0 — 과도한 교체로 보는 frozen shared cache 일 평균 eviction(캐시 region 수의 배수, FRZ-001) |
 | 필요 입력 | (searchable_snapshots_cache_stats.json) |
 | 근거 파일 | commercial/searchable_snapshots_cache_stats.json |
+| 참고 문서 | [8.19 · searchable snapshots api cache stats](https://www.elastic.co/guide/en/elasticsearch/reference/8.19/searchable-snapshots-api-cache-stats.html)<br>[9.x · Get cache statistics](https://www.elastic.co/docs/api/elasticsearch/v9/operation/operation-searchable-snapshots-cache-stats) |
 
 **판정 로직**
 
@@ -2277,7 +2380,7 @@ frozen shared cache 통계(FRZ-001). eviction 은 노드 시작 이후 누적이
 | 가능 심각도 | 치명, 주의 |
 | 필요 입력 | (nodes_stats.json) |
 | 근거 파일 | nodes_stats.json / commercial/searchable_snapshots_cache_stats.json / nodes_hot_threads.txt |
-| 참고 문서 | [Searchable snapshots](https://www.elastic.co/docs/deploy-manage/tools/snapshot-and-restore/searchable-snapshots) |
+| 참고 문서 | [8.19 · searchable snapshots api cache stats](https://www.elastic.co/guide/en/elasticsearch/reference/8.19/searchable-snapshots-api-cache-stats.html)<br>[8.19 · searchable snapshots](https://www.elastic.co/guide/en/elasticsearch/reference/8.19/searchable-snapshots.html)<br>[9.x · Get cache statistics](https://www.elastic.co/docs/api/elasticsearch/v9/operation/operation-searchable-snapshots-cache-stats)<br>[9.x · Searchable snapshots](https://www.elastic.co/docs/deploy-manage/tools/snapshot-and-restore/searchable-snapshots) |
 
 **판정 로직**
 
@@ -2301,6 +2404,7 @@ queue 와 rejected. 서버 로그에 "Direct buffer memory" 오류가 있으면 
 | 가능 심각도 | 주의 |
 | 필요 입력 | (nodes_stats.json) |
 | 근거 파일 | nodes_stats.json |
+| 참고 문서 | [8.19 · cluster nodes stats](https://www.elastic.co/guide/en/elasticsearch/reference/8.19/cluster-nodes-stats.html)<br>[9.x · Get node statistics](https://www.elastic.co/docs/api/elasticsearch/v9/operation/operation-nodes-stats) |
 
 **판정 로직**
 
@@ -2316,6 +2420,7 @@ nodes_stats.script.compilation_limit_triggered > 0 인 노드 → 주의(PERF-01
 | 임계값 | `top_n` = 15 — [도구] 근거 표 최대 행 수 |
 | 필요 입력 | (nodes_stats.json) |
 | 근거 파일 | nodes_stats.json |
+| 참고 문서 | [8.19 · cluster nodes stats](https://www.elastic.co/guide/en/elasticsearch/reference/8.19/cluster-nodes-stats.html)<br>[9.x · Get node statistics](https://www.elastic.co/docs/api/elasticsearch/v9/operation/operation-nodes-stats) |
 
 **판정 로직**
 
@@ -2334,6 +2439,7 @@ processor(enrich, inference)의 시간에는 조회나 ML 노드를 기다리는
 | 가능 심각도 | 주의, 참고 |
 | 필요 입력 | (nodes_stats.json) |
 | 근거 파일 | nodes_stats.json |
+| 참고 문서 | [8.19 · cluster state](https://www.elastic.co/guide/en/elasticsearch/reference/8.19/cluster-state.html)<br>[9.x · Cluster state](https://www.elastic.co/docs/deploy-manage/distributed-architecture/discovery-cluster-formation/cluster-state-overview) |
 
 **판정 로직**
 
@@ -2351,6 +2457,7 @@ cluster_state_update.failure 가 있으면 주의(CLU-024). 전체 상태 직렬
 | 가능 심각도 | 주의 |
 | 필요 입력 | (nodes.json) |
 | 근거 파일 | nodes.json |
+| 참고 문서 | [8.19 · cat plugins](https://www.elastic.co/guide/en/elasticsearch/reference/8.19/cat-plugins.html)<br>[9.x · Get plugin information](https://www.elastic.co/docs/api/elasticsearch/v9/operation/operation-cat-plugins) |
 
 **판정 로직**
 
@@ -2365,6 +2472,7 @@ cluster_state_update.failure 가 있으면 주의(CLU-024). 전체 상태 직렬
 | 가능 심각도 | 주의 |
 | 필요 입력 | (ml_trained_models_stats.json) |
 | 근거 파일 | commercial/ml_trained_models_stats.json |
+| 참고 문서 | [8.19 · get trained models stats](https://www.elastic.co/guide/en/elasticsearch/reference/8.19/get-trained-models-stats.html)<br>[9.x · Get trained models usage info](https://www.elastic.co/docs/api/elasticsearch/v9/operation/operation-ml-get-trained-models-stats) |
 
 **판정 로직**
 
@@ -2380,6 +2488,7 @@ trained model 배포의 state 가 started 가 아니거나 할당 상태가 full
 | 가능 심각도 | 주의, 참고 |
 | 필요 입력 | (watcher_stack.json 또는 autoscaling_capacity.json 또는 rollup_jobs.json) |
 | 근거 파일 | commercial/autoscaling_capacity.json / commercial/rollup_jobs.json / commercial/watcher_stack.json |
+| 참고 문서 | [8.19 · watcher api stats](https://www.elastic.co/guide/en/elasticsearch/reference/8.19/watcher-api-stats.html)<br>[8.19 · autoscaling get autoscaling capacity](https://www.elastic.co/guide/en/elasticsearch/reference/8.19/autoscaling-get-autoscaling-capacity.html)<br>[8.19 · rollup get job](https://www.elastic.co/guide/en/elasticsearch/reference/8.19/rollup-get-job.html)<br>[9.x · Get Watcher statistics](https://www.elastic.co/docs/api/elasticsearch/v9/operation/operation-watcher-stats)<br>[9.x · Autoscaling](https://www.elastic.co/docs/deploy-manage/autoscaling)<br>[9.x · Get rollup job information](https://www.elastic.co/docs/api/elasticsearch/v9/operation/operation-rollup-get-jobs) |
 
 **판정 로직**
 
@@ -2399,6 +2508,7 @@ rollup job 이 있으면 참고(OPS-006, rollup 은 8.11 부터 deprecated 되�
 | 임계값 | `hot_thread_pct_warn` = 50 — [도구] 단일 스레드 CPU%<br>`top_n` = 15 — [도구] 근거 표 최대 행 수 |
 | 필요 입력 | (nodes_hot_threads.txt) |
 | 근거 파일 | nodes_hot_threads.txt |
+| 참고 문서 | [8.19 · cluster nodes hot threads](https://www.elastic.co/guide/en/elasticsearch/reference/8.19/cluster-nodes-hot-threads.html)<br>[9.x · Get the hot threads for nodes](https://www.elastic.co/docs/api/elasticsearch/v9/operation/operation-nodes-hot-threads) |
 
 **판정 로직**
 
@@ -2415,13 +2525,14 @@ CPU 0.5% 미만 스레드는 그보다 바쁜 스레드가 있으면 원인 집�
 | 함수 | `runtime.r_logs` |
 | 판정 항목 | LOG-001 서버 로그 오류 패턴 검출 / LOG-000 서버 로그 미포함 진단 번들 |
 | 근거 구분 | 사실 보고 |
-| 가능 심각도 | 참고, 정상 |
+| 가능 심각도 | 주의, 참고, 정상 |
 | 임계값 | `log_scan_bytes` = 8MiB — [도구] 로그 파일당 스캔 크기(끝부분)<br>`top_n` = 15 — [도구] 근거 표 최대 행 수 |
 | 근거 파일 | diagnostics.log / logs/ / manifest.json |
+| 참고 문서 | [8.19 · logging](https://www.elastic.co/guide/en/elasticsearch/reference/8.19/logging.html)<br>[9.x · Operational logging](https://www.elastic.co/docs/deploy-manage/monitor/logging-configuration) |
 
 **판정 로직**
 
-logs/ 디렉터리가 없으면 참고(LOG-000). local/remote 로 수집했는데 로그가 없으면 diagnostics.log 의 대상 노드 매칭 실패 기록을 근거로 수집 실패 원인을 알린다. 있으면 파일당 마지막 log_scan_bytes 만 최대 40개 파일 스캔해 고정 패턴(OOM, 긴 old GC, 마스터 미탐색, CircuitBreaking, rejected execution, 워터마크 초과, 노드 연결 끊김, 매핑 파싱 오류 등) 검출. 검출 패턴 중 가장 높은 심각도로 판정(LOG-001), 없으면 정상.
+logs/ 디렉터리가 없으면 참고(LOG-000). local/remote 로 수집했는데 로그가 없으면 diagnostics.log 의 대상 노드 매칭 실패 기록을 근거로 수집 실패 원인을 알린다. 있으면 파일당 마지막 log_scan_bytes 만 최대 40개 파일 스캔해 고정 패턴(OOM, 긴 old GC, 마스터 미탐색, CircuitBreaking, rejected execution, 워터마크 초과, 노드 연결 끊김, 매핑 파싱 오류 등) 검출. 검출 패턴 중 가장 높은 심각도로 판정(LOG-001), 없으면 정상. 9.5.0~9.5.8 및 9.6.0에서 cannot wrap PEK for disk 문구가 있으면 주의입니다. 읽을 수 있는 서버 로그가 없으면 참고입니다.
 
 ## OS 설정 (local/remote 모드 syscalls/)
 
@@ -2435,7 +2546,7 @@ logs/ 디렉터리가 없으면 참고(LOG-000). local/remote 로 수집했는�
 | 가능 심각도 | 치명, 주의, 참고, 정상 |
 | 필요 입력 | (syscalls/sysctl.txt 또는 syscalls/proc-limit.txt 또는 syscalls/dmesg.txt) |
 | 근거 파일 | syscalls/dmesg.txt / syscalls/proc-limit.txt / syscalls/sysctl.txt / syscalls/sysctl.txt / nodes.json |
-| 참고 문서 | [vm.max_map_count 설정](https://www.elastic.co/docs/deploy-manage/deploy/self-managed/vm-max-map-count)<br>[Bootstrap checks](https://www.elastic.co/docs/deploy-manage/deploy/self-managed/bootstrap-checks)<br>[Swap 비활성화](https://www.elastic.co/docs/deploy-manage/deploy/self-managed/setup-configuration-memory)<br>[File descriptors 설정](https://www.elastic.co/docs/deploy-manage/deploy/self-managed/file-descriptors)<br>[스레드 수 한도 설정](https://www.elastic.co/docs/deploy-manage/deploy/self-managed/max-number-of-threads) |
+| 참고 문서 | [8.19 · vm max map count](https://www.elastic.co/guide/en/elasticsearch/reference/8.19/vm-max-map-count.html)<br>[8.19 · setup configuration memory](https://www.elastic.co/guide/en/elasticsearch/reference/8.19/setup-configuration-memory.html)<br>[8.19 · bootstrap checks](https://www.elastic.co/guide/en/elasticsearch/reference/8.19/bootstrap-checks.html)<br>[8.19 · file descriptors](https://www.elastic.co/guide/en/elasticsearch/reference/8.19/file-descriptors.html)<br>[8.19 · max number of threads](https://www.elastic.co/guide/en/elasticsearch/reference/8.19/max-number-of-threads.html)<br>[9.x · Increase virtual memory](https://www.elastic.co/docs/deploy-manage/deploy/self-managed/vm-max-map-count)<br>[9.x · Virtual memory on ECK](https://www.elastic.co/docs/deploy-manage/deploy/cloud-on-k8s/virtual-memory)<br>[9.x · Disable swapping](https://www.elastic.co/docs/deploy-manage/deploy/self-managed/setup-configuration-memory)<br>[9.x · Bootstrap checks](https://www.elastic.co/docs/deploy-manage/deploy/self-managed/bootstrap-checks)<br>[9.x · Increase the file descriptor limit](https://www.elastic.co/docs/deploy-manage/deploy/self-managed/file-descriptors)<br>[9.x · Increase the maximum number of threads](https://www.elastic.co/docs/deploy-manage/deploy/self-managed/max-number-of-threads) |
 
 **판정 로직**
 
@@ -2457,6 +2568,7 @@ syscalls/sysctl.txt 의 vm.max_map_count 가 262144(bootstrap check 최소값) �
 | 근거 구분 | 비교 계산 |
 | 가능 심각도 | 주의 |
 | 근거 파일 | version.json / nodes.json |
+| 참고 문서 | [8.19 · cluster stats](https://www.elastic.co/guide/en/elasticsearch/reference/8.19/cluster-stats.html)<br>[9.x · Get cluster info](https://www.elastic.co/docs/api/elasticsearch/v9/operation/operation-info) |
 
 **판정 로직**
 
@@ -2471,6 +2583,7 @@ syscalls/sysctl.txt 의 vm.max_map_count 가 262144(bootstrap check 최소값) �
 | 근거 구분 | 비교 계산 |
 | 가능 심각도 | 치명, 주의, 참고 |
 | 근거 파일 | cluster_health.json (두 번들 비교) |
+| 참고 문서 | [8.19 · cluster health](https://www.elastic.co/guide/en/elasticsearch/reference/8.19/cluster-health.html)<br>[9.x · Get the cluster health status](https://www.elastic.co/docs/api/elasticsearch/v9/operation/operation-cluster-health) |
 
 **판정 로직**
 
@@ -2486,6 +2599,7 @@ syscalls/sysctl.txt 의 vm.max_map_count 가 262144(bootstrap check 최소값) �
 | 근거 구분 | 비교 계산 |
 | 가능 심각도 | 주의, 참고 |
 | 근거 파일 | nodes.json (두 번들 비교) / nodes_stats.json (두 번들 비교) |
+| 참고 문서 | [8.19 · cluster nodes info](https://www.elastic.co/guide/en/elasticsearch/reference/8.19/cluster-nodes-info.html)<br>[9.x · Get node information](https://www.elastic.co/docs/api/elasticsearch/v9/operation/operation-nodes-info) |
 
 **판정 로직**
 
@@ -2501,6 +2615,7 @@ syscalls/sysctl.txt 의 vm.max_map_count 가 262144(bootstrap check 최소값) �
 | 가능 심각도 | 치명, 주의, 참고 |
 | 임계값 | `rejected_crit` = 1,000 — [도구] 누적 rejection 합계<br>`top_n` = 15 — [도구] 근거 표 최대 행 수 |
 | 근거 파일 | nodes_stats.json (두 번들 비교) |
+| 참고 문서 | [8.19 · modules threadpool](https://www.elastic.co/guide/en/elasticsearch/reference/8.19/modules-threadpool.html)<br>[9.x · Thread pool settings](https://www.elastic.co/docs/reference/elasticsearch/configuration-reference/thread-pool-settings) |
 
 **판정 로직**
 
@@ -2517,6 +2632,7 @@ uptime 동안의 증가분이다.
 | 가능 심각도 | 주의, 참고 |
 | 임계값 | `old_gc_per_hour_warn` = 6 — [도구] 시간당 old GC 횟수<br>`old_gc_time_ratio_warn` = 0.02 — [도구] old GC 누적 시간 / uptime |
 | 근거 파일 | nodes_stats.json (두 번들 비교) |
+| 참고 문서 | [8.19 · cluster nodes stats](https://www.elastic.co/guide/en/elasticsearch/reference/8.19/cluster-nodes-stats.html)<br>[9.x · Get node statistics](https://www.elastic.co/docs/api/elasticsearch/v9/operation/operation-nodes-stats) |
 
 **판정 로직**
 
@@ -2532,6 +2648,7 @@ old GC 증가분. 시간당 증가 >= old_gc_per_hour_warn 또는 구간 GC 시�
 | 가능 심각도 | 치명, 주의 |
 | 임계값 | `breaker_delta_crit` = 10 — [도구] 두 번들 사이 breaker trip 증가분이 이 값 이상이면 DIF-007 치명 |
 | 근거 파일 | nodes_stats.json (두 번들 비교) |
+| 참고 문서 | [8.19 · circuit breaker](https://www.elastic.co/guide/en/elasticsearch/reference/8.19/circuit-breaker.html)<br>[9.x · Circuit breaker settings](https://www.elastic.co/docs/reference/elasticsearch/configuration-reference/circuit-breaker-settings) |
 
 **판정 로직**
 
@@ -2547,6 +2664,7 @@ breaker tripped 증가분 > 0 → 주의, >= breaker_delta_crit → 치명(DIF-0
 | 가능 심각도 | 치명, 주의, 참고 |
 | 임계값 | `diff_min_hours_for_projection` = 1.0 — [도구] 이보다 짧은 간격은 외삽 안 함<br>`disk_projection_days_warn` = 30 — [도구] |
 | 근거 파일 | nodes_stats.json (두 번들 비교) |
+| 참고 문서 | [8.19 · cluster nodes stats](https://www.elastic.co/guide/en/elasticsearch/reference/8.19/cluster-nodes-stats.html)<br>[9.x · Get node statistics](https://www.elastic.co/docs/api/elasticsearch/v9/operation/operation-nodes-stats) |
 
 **판정 로직**
 
@@ -2568,6 +2686,7 @@ breaker tripped 증가분 > 0 → 주의, >= breaker_delta_crit → 치명(DIF-0
 | 가능 심각도 | 주의, 참고 |
 | 임계값 | `workload_skew_min_per_sec` = 10 — DIF-009 indexing 편중을 판정하는 tier 노드당 최소 평균 초당 처리량<br>`workload_skew_ratio_warn` = 1.8 — [도구] 최대 노드 / 평균 |
 | 근거 파일 | nodes_stats.json (두 번들 비교) |
+| 참고 문서 | [8.19 · cluster nodes stats](https://www.elastic.co/guide/en/elasticsearch/reference/8.19/cluster-nodes-stats.html)<br>[9.x · Get node statistics](https://www.elastic.co/docs/api/elasticsearch/v9/operation/operation-nodes-stats) |
 
 **판정 로직**
 
@@ -2587,6 +2706,7 @@ data 노드만 센다. 편중은 tier 안에서 비교한다: 가장 바쁜 노�
 | 가능 심각도 | 참고 |
 | 임계값 | `index_growth_min_bytes` = 1GiB — [도구]<br>`top_n` = 15 — [도구] 근거 표 최대 행 수 |
 | 근거 파일 | indices_stats.json (두 번들 비교) |
+| 참고 문서 | [8.19 · indices stats](https://www.elastic.co/guide/en/elasticsearch/reference/8.19/indices-stats.html)<br>[9.x · Get index statistics](https://www.elastic.co/docs/api/elasticsearch/v9/operation/operation-indices-stats) |
 
 **판정 로직**
 
@@ -2602,6 +2722,7 @@ restored-<name> 이나 partial-<name> 으로 다시 나타난 인덱스는 ILM �
 | 근거 구분 | 비교 계산 |
 | 가능 심각도 | 참고 |
 | 근거 파일 | nodes_stats.json(연속된 번들) |
+| 참고 문서 | [8.19 · cluster nodes stats](https://www.elastic.co/guide/en/elasticsearch/reference/8.19/cluster-nodes-stats.html)<br>[9.x · Get node statistics](https://www.elastic.co/docs/api/elasticsearch/v9/operation/operation-nodes-stats) |
 
 **판정 로직**
 
@@ -2624,6 +2745,7 @@ query_total 증가량을 초당 작업 수로 바꾼다(replica 작업 포함). 
 | 근거 구분 | 비교 계산 |
 | 가능 심각도 | 치명, 주의, 참고 |
 | 근거 파일 | 두 번들의 판정 결과 비교 |
+| 참고 문서 | [8.19 · setup upgrade](https://www.elastic.co/guide/en/elasticsearch/reference/8.19/setup-upgrade.html)<br>[9.x · Versioning and availability](https://www.elastic.co/docs/get-started/versioning-availability) |
 
 **판정 로직**
 
@@ -2639,7 +2761,7 @@ SET-001~006 이 사용하는 설정별 공식 기본값·종류·의미·변경 
 - 적용 우선순위(공식): transient > persistent > elasticsearch.yml > 기본값
 - dynamic 은 `PUT _cluster/settings`(또는 인덱스 설정 API)로 바꿀 수 있고, `null` 로 지정하면 기본값으로 돌아갑니다.
 - static 은 모든 대상 노드의 elasticsearch.yml 에서만 바꿀 수 있고 재기동이 필요합니다. 인덱스 static 설정은 닫힌 인덱스에서만 바꿀 수 있습니다.
-- 번들의 `cluster_settings_defaults` 는 yml 값이 반영된 값이고, API 로 명시한 키는 기본값을 보고하지 않습니다. 그래서 '원래 기본값' 은 이 표(공식 문서 기준 9.5)를 사용합니다.
+- 번들의 `cluster_settings_defaults` 는 yml 값이 반영된 값이고, API 로 명시한 키는 기본값을 보고하지 않습니다. 그래서 '원래 기본값' 은 이 표(공식 문서 기준 9.6)를 사용합니다.
 - ↑ 는 기본값보다 크게, ↓ 는 작게 바꿨을 때의 영향입니다. 이 표에 없는 설정은 리포트에 '설명 미등록' 으로 값만 표기합니다.
 
 | 설정 | 기본값 | 종류 | 범위 | 의미 | 변경 영향 | 위험도(↑/↓) | 문서 |
@@ -2676,12 +2798,13 @@ SET-001~006 이 사용하는 설정별 공식 기본값·종류·의미·변경 
 | `cluster.routing.allocation.total_shards_per_node` | -1 | dynamic | cluster | 노드당 전체 샤드 수 상한(-1=무제한). | ↓ 상한에 걸리면 샤드가 미할당으로 남습니다. 노드 장애 시 남은 노드로 옮길 수 없어 red 가 될 수 있습니다. | - / WARNING | [Cluster-level shard allocation and routing](https://www.elastic.co/docs/reference/elasticsearch/configuration-reference/cluster-level-shard-allocation-routing-settings) |
 | `cluster.routing.rebalance.enable` | all | dynamic | cluster | 샤드 리밸런싱 허용 범위. | 리밸런싱이 제한되어 노드 증설 후에도 샤드가 새 노드로 이동하지 않고, 편중이 고착됩니다. | WARNING | [Cluster-level shard allocation and routing](https://www.elastic.co/docs/reference/elasticsearch/configuration-reference/cluster-level-shard-allocation-routing-settings) |
 | `cluster.routing.use_adaptive_replica_selection` | true | dynamic | cluster | 검색 요청을 응답시간·큐 길이를 반영해 사본에 분배(ARS). | false 면 라운드로빈으로 분배되어, 느린 노드 1대가 전체 검색 p99 를 끌어올립니다. | WARNING | [Search shard routing](https://www.elastic.co/docs/reference/elasticsearch/rest-apis/search-shard-routing) |
+| `data_streams.lifecycle.minimum.enabled` | true | dynamic | cluster | 명시적 수명 주기가 없고 적용 요건을 충족하는 시계열 데이터 스트림의 최소 수명 주기입니다. | 이 기능을 끄면 대상 스트림의 자동 rollover가 중단될 수 있습니다. 먼저 ILM이 관리하는지 확인하세요. | - | [Minimum lifecycle](https://www.elastic.co/docs/manage-data/lifecycle/data-stream/dlm-minimum-lifecycle) |
 | `http.max_content_length` | 100mb | static | node | HTTP 요청 본문 최대 크기. | ↑ 대형 bulk·문서가 허용되어 heap 급증 위험이 커집니다(이 설정은 2GB, 즉 Integer.MAX_VALUE 바이트를 넘을 수 없음).<br>↓ 대형 bulk 요청이 413 으로 거부됩니다. | WARNING / INFO | [Networking settings](https://www.elastic.co/docs/reference/elasticsearch/configuration-reference/networking-settings) |
 | `index.auto_expand_replicas` | false | dynamic | index | 데이터 노드 수에 맞춰 replica 수 자동 조정. | 범위 상한이 all 이거나 1 보다 크면 노드 증설 시 replica 가 자동으로 늘어 대형 인덱스에서 디스크·복구 부하가 급증합니다. | INFO | [Index modules (index settings)](https://www.elastic.co/docs/reference/elasticsearch/index-settings/index-modules) |
 | `index.blocks.read_only` | false | dynamic | index | 읽기 전용. | true 면 쓰기·메타데이터 변경이 거부됩니다. | WARNING | [Index blocks](https://www.elastic.co/docs/reference/elasticsearch/index-settings/index-block) |
 | `index.blocks.read_only_allow_delete` | false | dynamic | index | 읽기 전용(삭제 허용). flood stage 가 자동 설정. | true 면 색인이 거부됩니다. 노드가 high watermark 아래로 내려가면 ES 가 자동으로 해제하며, 수동으로 건 경우는 수동으로 해제해야 합니다. | WARNING | [Index blocks](https://www.elastic.co/docs/reference/elasticsearch/index-settings/index-block) |
 | `index.blocks.write` | false | dynamic | index | 쓰기 차단. | true 면 색인이 거부됩니다. | WARNING | [Index blocks](https://www.elastic.co/docs/reference/elasticsearch/index-settings/index-block) |
-| `index.codec` | default(LZ4) | static | index | stored field 압축 방식(logsdb 와 9.5 의 columnar·logsdb_columnar 모드는 best_compression 기본, standard·time_series 는 LZ4). | best_compression 은 저장 공간을 줄이는 대신 문서 조회 시 압축 해제 비용이 늘어납니다. static 이라 닫힌 인덱스에서만 바꿀 수 있고, 기존 세그먼트는 merge 후 반영됩니다. | INFO | [Index modules (index settings)](https://www.elastic.co/docs/reference/elasticsearch/index-settings/index-modules) |
+| `index.codec` | default(LZ4) | static | index | stored field 압축 방식입니다. logsdb, columnar, logsdb_columnar, vectordb_columnar는 best_compression이 기본입니다. standard와 time_series는 LZ4를 사용합니다. | best_compression 은 저장 공간을 줄이는 대신 문서 조회 시 압축 해제 비용이 늘어납니다. static 이라 닫힌 인덱스에서만 바꿀 수 있고, 기존 세그먼트는 merge 후 반영됩니다. | INFO | [Index modules (index settings)](https://www.elastic.co/docs/reference/elasticsearch/index-settings/index-modules) |
 | `index.highlight.max_analyzed_offset` | 1000000 | dynamic | index | 하이라이트 시 분석할 최대 문자 수. | ↑ 대형 문서 하이라이팅이 CPU·heap 을 크게 씁니다.<br>↓ 긴 문서의 하이라이트가 잘리거나 실패합니다. | INFO / INFO | [Index modules (index settings)](https://www.elastic.co/docs/reference/elasticsearch/index-settings/index-modules) |
 | `index.mapping.depth.limit` | 20 | dynamic | index | 객체 중첩 최대 깊이. | ↑ 깊은 중첩 문서가 허용됩니다.<br>↓ 색인이 거부될 수 있습니다. | INFO / INFO | [Mapping limit settings](https://www.elastic.co/docs/reference/elasticsearch/index-settings/mapping-limit) |
 | `index.mapping.nested_fields.limit` | 100(9.3 이전에 만든 인덱스는 50) | dynamic | index | nested 타입 필드 수 한도. | ↑ nested 는 숨은 문서를 만들어 저장·검색 비용이 큽니다.<br>↓ 매핑이 거부됩니다. | WARNING / INFO | [Mapping limit settings](https://www.elastic.co/docs/reference/elasticsearch/index-settings/mapping-limit) |
@@ -2720,6 +2843,9 @@ SET-001~006 이 사용하는 설정별 공식 기본값·종류·의미·변경 
 | `indices.recovery.max_bytes_per_sec` | 40mb(전용 cold/frozen 노드는 전체 메모리에 따라 40mb~250mb) | dynamic | cluster | 노드당 복구 대역 상한(전용 cold/frozen 노드는 메모리 기반으로 자동 산정). | ↑ 복구가 빨라지지만 복구 트래픽이 서비스 I/O 를 잠식할 수 있습니다.<br>↓ 노드 교체·재기동 후 복구가 느려져 yellow 상태가 길어집니다. | INFO / WARNING | [Index recovery settings](https://www.elastic.co/docs/reference/elasticsearch/configuration-reference/index-recovery-settings) |
 | `indices.requests.cache.size` | 1% | static | node | shard request 캐시 크기(heap 대비). | ↑ heap 상주량이 늘어납니다.<br>↓ 집계 결과 캐시 효과가 줄어듭니다. | INFO / INFO | [Shard request cache settings](https://www.elastic.co/docs/reference/elasticsearch/configuration-reference/shard-request-cache-settings) |
 | `ingest.geoip.downloader.enabled` | true | dynamic | cluster | GeoIP DB 자동 다운로드. | 폐쇄망에서는 false 가 정상입니다. 이 경우 DB 를 수동으로 배포해야 geoip processor 가 동작합니다. | - | [GeoIP processor](https://www.elastic.co/docs/reference/enrich-processor/geoip-processor) |
+| `ingest.pipeline.max_pipeline_size` | 1mb | dynamic | cluster | 개별 pipeline의 최대 직렬화 크기입니다. | 생성과 수정 시 적용합니다. 원본 요청 본문 크기도 같은 한도로 별도 검사합니다. | - | [Ingest settings](https://www.elastic.co/docs/reference/elasticsearch/configuration-reference/ingest-settings) |
+| `ingest.pipeline.max_pipelines` | 10000 | dynamic | cluster | ingest pipeline 최대 개수입니다. | 한도를 낮추면 새 pipeline 생성이 제한될 수 있습니다. 기존 pipeline은 계속 실행됩니다. | - | [Ingest settings](https://www.elastic.co/docs/reference/elasticsearch/configuration-reference/ingest-settings) |
+| `ingest.pipeline.max_total_metadata_size` | 25mb | dynamic | cluster | 전체 pipeline의 직렬화 크기 합계 한도입니다. | 전체 크기를 늘리는 변경에 적용합니다. 크기가 같거나 작아지는 교체는 이 한도에 걸리지 않습니다. | - | [Ingest settings](https://www.elastic.co/docs/reference/elasticsearch/configuration-reference/ingest-settings) |
 | `logger.level` | INFO (공식 문서에 없음, Elasticsearch 소스 기준) | static | node | 시작 시 읽는 root 로그 레벨(노드 설정). | 바꾸려면 재기동이 필요합니다. 실행 중에 root 레벨을 바꾸려면 cluster settings API 로 logger._root 를 설정합니다. | INFO | [Miscellaneous cluster settings](https://www.elastic.co/docs/reference/elasticsearch/configuration-reference/miscellaneous-cluster-settings) |
 | `network.breaker.inflight_requests.limit` | 100% | dynamic | cluster | 수신 중인 요청(transport/HTTP) 크기 한도. | ↑ 대형 bulk 가 한꺼번에 들어와 heap 이 급증할 수 있습니다.<br>↓ 대형 요청이 거부됩니다. | WARNING / INFO | [Circuit breaker settings](https://www.elastic.co/docs/reference/elasticsearch/configuration-reference/circuit-breaker-settings) |
 | `node.processors` | 가용 프로세서 수(자동) | static | node | ES 가 인식하는 CPU 수(스레드풀 크기 산정 기준). | 실제보다 크게 잡으면 스레드가 과다해지고, 작게 잡으면 CPU 를 다 쓰지 못합니다. 컨테이너에서 CPU limit 과 맞출 때 사용합니다. | INFO | [Thread pool settings](https://www.elastic.co/docs/reference/elasticsearch/configuration-reference/thread-pool-settings) |

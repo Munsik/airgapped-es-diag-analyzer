@@ -170,6 +170,11 @@ def render(data, unused, filename):
     w(T("gen.row.modes") % tr(esdoctor.VALIDATED_MODES))
     w(T("gen.row.min") % esdoctor.SUPPORTED_MIN)
     w("")
+    from esdoctor.references import references
+    w(T("scope.links"))
+    w("")
+    w("VER-001 · " + " · ".join("[%s](%s)" % ref for ref in references(["VER-001"], [(8, 19), (9, 6)])))
+    w("")
     w(T("gen.h.gates"))
     w("")
     w(T("gen.th.gates"))
@@ -230,8 +235,8 @@ def render(data, unused, filename):
                     "(" + T("gen.or").join(g) + ")" for g in req))
             if it["src"]:
                 w(T("gen.row.sources") % " / ".join(sorted(_resolve(x) for x in it["src"])))
-            if it["refs"]:
-                w(T("gen.row.refs") % "<br>".join("[%s](%s)" % (tr(r[0]), r[1]) for r in it["refs"]))
+            refs = references(ids, [(8, 19), (9, 6)], [(tr(a), b) for a, b in it["refs"]])
+            w(T("gen.row.refs") % "<br>".join("[%s](%s)" % ref for ref in refs))
             w("")
             w(T("gen.logic"))
             w("")

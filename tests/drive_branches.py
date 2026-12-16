@@ -128,6 +128,12 @@ class B(object):
         self.put("indices.json", sh)
 
 
+def _set_version(b, number):
+    b.edit("version.json", lambda v: v["version"].update(number=number))
+    b.each_node(fn_info=lambda i, n: n.update(version=number))
+    b.edit("manifest.json", lambda m: m.update({"Product Version": {"version": number}}), default={})
+
+
 def _drop_watermark_settings(c):
     """Remove custom disk watermark settings (flat or nested) so the defaults apply."""
     for scope in ("persistent", "transient"):
@@ -143,32 +149,26 @@ def _drop_watermark_settings(c):
 
 
 def _set_disk(b, used):
-    """Disk usage of the first non-frozen data nodes, in the same tier as far as the bundle allows.
+    """Simulate one hot tier regardless of the original mix of dedicated roles.
 
     Disks are set to 100GB so that max_headroom (200GB/150GB/100GB on 8.5+) does not hide the percentage
     watermarks on bundles with large disks, and custom watermark settings are removed so the defaults apply.
-    Frozen-only nodes use the frozen flood stage only, so they are skipped.
+    Set roles in both files so every simulated usage value contributes to the same-tier spread.
     """
     b.clone_nodes(len(used))
     b.edit("cluster_settings.json", _drop_watermark_settings, default={"persistent": {}, "transient": {}})
-    ni = b.get("nodes.json")["nodes"]
 
-    def is_target(n):
-        roles = n.get("roles") or []
-        return any(r.startswith("data") for r in roles) and roles != ["data_frozen"]
-    order = [i for i, nid in enumerate(ni) if is_target(ni[nid])]
-    if len(order) < len(used):
-        order += [i for i in range(len(ni)) if i not in order]
-    slot = dict((idx, k) for k, idx in enumerate(order[: len(used)]))
+    def hot(i, node):
+        node["roles"] = ["data_hot", "data_content"]
 
     def f(i, s):
-        if i in slot:
-            t = 100 * GB
-            u = used[slot[i]]
-            s["fs"]["total"]["total_in_bytes"] = t
-            s["fs"]["total"]["available_in_bytes"] = int(t * (1 - u))
-            s["fs"]["total"]["free_in_bytes"] = int(t * (1 - u))
-    b.each_node(fn_stats=f)
+        hot(i, s)
+        t = 100 * GB
+        u = used[i]
+        s["fs"]["total"]["total_in_bytes"] = t
+        s["fs"]["total"]["available_in_bytes"] = int(t * (1 - u))
+        s["fs"]["total"]["free_in_bytes"] = int(t * (1 - u))
+    b.each_node(fn_info=hot, fn_stats=f, only=range(len(used)))
 
 
 def _drop_awareness(settings):
@@ -284,13 +284,14 @@ SCENARIOS = [
     ("2 masters", lambda b: _roles(b, [["master", "data_hot"], ["master", "data_hot"], ["data_hot"]]), ["CLU-006"]),
     ("4 masters, no dedicated master", lambda b: (
         b.clone_nodes(10), _roles(b, [["master", "data_hot"]] * 4 + [["data_hot"]] * 6)), ["CLU-007"]),
-    ("old version 7.17, heap 1GB", lambda b: (
-        b.edit("version.json", lambda v: v["version"].update(number="7.17.0")),
+    ("old version 8.2, heap 1GB", lambda b: (
+        _set_version(b, "8.2.3"),
         b.add_index("many-shards", pri=40),
         b.each_node(fn_stats=lambda i, s: s["jvm"]["mem"].update(heap_max_in_bytes=GB))),
-     ["CLU-009!WARNING", "SHD-001!CRITICAL", "VER-001!INFO"]),
-    ("old version 7.17, enough heap", lambda b: (
-        b.edit("version.json", lambda v: v["version"].update(number="7.17.0")),
+     ["SHD-001!CRITICAL"]),
+    ("outside coverage", lambda b: _set_version(b, "7.17.0"), ["CLU-009!WARNING", "VER-001!INFO"]),
+    ("old version 8.2, enough heap", lambda b: (
+        _set_version(b, "8.2.3"),
         b.each_node(fn_stats=lambda i, s: s["jvm"]["mem"].update(heap_max_in_bytes=1024 * GB))),
      ["SHD-001!OK"]),
     ("mixed JVM versions", lambda b: b.each_node(fn_info=lambda i, n: n["jvm"].update(version="21.0.%d" % i)), ["CLU-010"]),
@@ -337,7 +338,7 @@ SCENARIOS = [
             s["breakers"]["request"].update(limit_size_in_bytes=1000, estimated_size_in_bytes=950, tripped=0))),
         b.put("fielddata.json", [{"node": "n1", "field": "message", "size": "200mb"}])),
      ["JVM-001!WARNING", "JVM-003!WARNING", "JVM-005!WARNING", "OS-006!WARNING", "BRK-002!WARNING", "FD-002!INFO"]),
-    # A 1.6TB disk has an effective low of 87.65% and high of 90.74% because of max_headroom. Use 89%: above low, below high.
+    # Simulate three hot nodes: above flood, between low and high, and well below low.
     ("disk flood/low/spread", lambda b: _set_disk(b, [0.96, 0.89, 0.30]), ["DISK-001!CRITICAL", "DISK-003!WARNING", "DISK-005!WARNING"]),
     ("disk near low", lambda b: _set_disk(b, [0.79, 0.78, 0.77]), ["DISK-004!WARNING"]),
     ("uneven heap in the same tier", lambda b: b.each_node(
@@ -431,7 +432,7 @@ SCENARIOS = [
         b.each_node(fn_info=lambda i, n: n["settings"].update({"http": {"max_content_length": "500mb"}}))),
      ["PERF-007", "DISK-006", "GEN-001", "GEN-002", "GEN-003"]),
     ("vector memory shortfall, old-version template", lambda b: (
-        b.edit("version.json", lambda v: v["version"].update(number="9.1.0")),
+        _set_version(b, "9.1.0"),
         b.add_index("vec-idx", extra_stats={"total.dense_vector": {"value_count": 10 ** 8, "off_heap": {
             "total_size_bytes": 900 * GB, "total_vec_size_bytes": 800 * GB, "total_veq_size_bytes": 0,
             "total_veb_size_bytes": 0, "total_vex_size_bytes": 100 * GB}}}),
@@ -459,7 +460,7 @@ SCENARIOS = [
         b.edit("mapping.json", lambda m: m.update({"wide-idx": {"mappings": {"properties": dict(
             [("f%02d" % k, {"type": "keyword"}) for k in range(15)] +
             [("msg", {"type": "text", "fielddata": True}),
-             ("emb", {"type": "dense_vector", "dims": 768, "index_options": {"type": "hnsw"}})] +
+             ("emb", {"type": "dense_vector", "dims": 768, "index": True, "index_options": {"type": "hnsw"}})] +
             [("n%d" % k, {"type": "nested", "properties": {"x": {"type": "keyword"}}}) for k in range(4)])}}}))),
      ["MAP-004!WARNING", "MAP-005!WARNING", "MAP-006!WARNING", "VEC-005!WARNING"]),
     ("ILM: rollover without size criterion, oversized shard criterion", lambda b: (

@@ -11,7 +11,7 @@ CAT = "cluster"
 DOC_ALLOC = (N_("rules.cluster._.01"),
              "https://www.elastic.co/docs/troubleshoot/elasticsearch/diagnose-unassigned-shards")
 DOC_HEALTH = (N_("rules.cluster._.02"),
-              "https://www.elastic.co/docs/api/doc/elasticsearch/operation/operation-cluster-health")
+              "https://www.elastic.co/docs/api/elasticsearch/v9/operation/operation-cluster-health")
 DOC_SIZE = (N_("rules.cluster._.03"),
             "https://www.elastic.co/docs/deploy-manage/production-guidance/optimize-performance/size-shards")
 
@@ -20,18 +20,18 @@ def r_cluster_status(ctx):
     """Reports cluster_health.status as is. red → Critical, yellow → Warning, green → OK."""
     st = str(ctx.health.get("status") or "").lower()
     active_pct = ctx.health.get("active_shards_percent_as_number")
+
+    def pair(left, right):
+        return " / ".join(str(ctx.health[k]) if ctx.health.get(k) is not None else "-" for k in (left, right))
+
     ev = table(
         [T("rules.cluster.r_cluster_status.01"), T("rules.cluster.r_cluster_status.02")],
         [["status", st or "-"],
-         [T("rules.cluster.r_cluster_status.03"), "%s / %s" % (ctx.health.get("number_of_nodes"),
-                                            ctx.health.get("number_of_data_nodes"))],
-         ["active primary / active total", "%s / %s" % (ctx.health.get("active_primary_shards"),
-                                                       ctx.health.get("active_shards"))],
-         ["unassigned / unassigned primary", "%s / %s" % (ctx.health.get("unassigned_shards"),
-                                                          ctx.health.get("unassigned_primary_shards"))],
-         ["relocating / initializing", "%s / %s" % (ctx.health.get("relocating_shards"),
-                                                    ctx.health.get("initializing_shards"))],
-         ["active_shards_percent", "%s%%" % active_pct]])
+         [T("rules.cluster.r_cluster_status.03"), pair("number_of_nodes", "number_of_data_nodes")],
+         ["active primary / active total", pair("active_primary_shards", "active_shards")],
+         ["unassigned / unassigned primary", pair("unassigned_shards", "unassigned_primary_shards")],
+         ["relocating / initializing", pair("relocating_shards", "initializing_shards")],
+         ["active_shards_percent", "%s%%" % active_pct if active_pct is not None else "-"]])
     if st == "red":
         up = _unassigned_primaries(ctx)
         return [Finding("CLU-001", CAT, Severity.CRITICAL, T("rules.cluster.r_cluster_status.04"),
@@ -233,7 +233,7 @@ def r_master_quorum(ctx):
 def r_version_consistency(ctx):
     """More than 1 ES version across nodes → Warning (CLU-008). Major version < eol_major_below → Warning (CLU-009). More than 1 JVM version across nodes → Warning (CLU-010)."""
     out = []
-    vers = collections.Counter(n.version for n in ctx.nodes if n.version)
+    vers = collections.Counter(n.version for n in ctx.nodes if isinstance(n.version, str) and n.version)
     if len(vers) > 1:
         out.append(Finding(
             "CLU-008", CAT, Severity.WARNING, T("rules.cluster.r_version_consistency.01"),

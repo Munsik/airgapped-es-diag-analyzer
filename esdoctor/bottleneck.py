@@ -154,9 +154,16 @@ def _causal(qid, findings, groups, symptoms, scope=None, known=()):
     return r
 
 
+def _activity(ctx, qid, section, key):
+    totals = [num(n.stats, "indices", section, key, default=None) for n in ctx.data_nodes]
+    if not totals or None in totals:
+        return _row(qid, "unknown", "missing", [], [], True)
+    if not sum(totals):
+        return _row(qid, "idle", "idle", [], [], False)
+    return _row(qid, "clear", "clear", [], [], True)
+
+
 def _ingest(ctx, findings):
-    if not sum(num(n.stats, "indices", "indexing", "index_total") for n in ctx.data_nodes):
-        return _row("ingest", "idle", "idle", [], [], False)
     sym, wide = [], False
     cur = _rejections_current(findings)
     rej, queue, scope, qpools = _pool_sums(ctx, ("write", "write_coordination"), cur)
@@ -179,7 +186,7 @@ def _ingest(ctx, findings):
         sym.append(T("btl.s.throttled"))
         wide = True             # throttling is reported per index, so it does not point at nodes
     if not sym:
-        return _row("ingest", "clear", "clear", [], [], True)
+        return _activity(ctx, "ingest", "indexing", "index_total")
     known = set(n.name for n in ctx.nodes)
     groups = INGEST_CAUSES
     if coord_only and not thr and not ip:
@@ -190,8 +197,6 @@ def _ingest(ctx, findings):
 
 
 def _search(ctx, findings):
-    if not sum(num(n.stats, "indices", "search", "query_total") for n in ctx.data_nodes):
-        return _row("search", "idle", "idle", [], [], False)
     sym, wide = [], False
     rej, queue, scope, _q = _pool_sums(ctx, ("search",), _rejections_current(findings))
     if rej:
@@ -212,7 +217,7 @@ def _search(ctx, findings):
         sym.append(T("btl.s.search_busy"))
         scope |= set(a for f in findings if f.id in busy for a in (f.affected or []) if a in known)
     if not sym:
-        return _row("search", "clear", "clear", [], [], True)
+        return _activity(ctx, "search", "search", "query_total")
     groups = SEARCH_CAUSES
     if busy:
         # Threads that are busy without CPU are a direct observation of waiting, so storage is checked first.
@@ -252,7 +257,7 @@ def _capacity(findings):
 
 def summarize(ctx, findings):
     """List of row dicts, one per question. Empty when only some rule modules ran (the summary would be partial)."""
-    if getattr(ctx, "only_modules", None):
+    if getattr(ctx, "only_modules", None) or not ctx.versions.matched:
         return []
     fs = list(findings)
     return [_ingest(ctx, fs), _search(ctx, fs), _storage(fs), _restart(fs), _capacity(fs)]
@@ -272,6 +277,6 @@ def css(row):
         return "c" if row.get("worst") == Severity.CRITICAL else "w"
     if row["state"] == "symptom":
         return "w"
-    if row["state"] == "idle":
+    if row["state"] in ("idle", "unknown"):
         return "i"
     return "o"

@@ -2,8 +2,8 @@
 
 > Elastic 공식 문서의 항목이 어떤 룰로 반영되었는지(또는 왜 판정할 수 없는지)를 정리한 표입니다.
 > 각 룰의 정확한 판정 조건·임계값은 [RULES.ko.md](RULES.ko.md), 변경 이력은 [CHANGELOG.ko.md](CHANGELOG.ko.md) 를 참조하십시오.
-> 기준 버전: Elasticsearch 9.5 공식 문서(2026-10 대조).
-> 검증 범위: **api 모드**(ECH 9.4.4·9.5.3)와 **local 모드**(self-managed 8.19.21 단일 노드) 실번들로 검증되었습니다. remote 모드와 다중 노드 local 모드는 아직 검증하지 않았습니다.
+> 기준 버전: Elasticsearch 9.6 공식 문서(2026-12 대조).
+> 검증 범위: **api 모드**(ECH 9.4.4·9.5.3·9.6.0)와 **local 모드**(self-managed 8.19.21 단일 노드) 실번들로 검증되었습니다. remote 모드와 다중 노드 local 모드는 아직 검증하지 않았습니다.
 
 Elastic 공식 문서의 항목을 하나씩 대조해, 진단 번들로 판정 가능한 것은 룰로 구현하고
 번들에 수집되지 않는 항목은 한계로 명시했습니다.
@@ -14,6 +14,43 @@ Elastic 공식 문서의 항목을 하나씩 대조해, 진단 번들로 판정 
 - **불가**: 진단 번들에 해당 데이터가 없음 → 리포트에서 다루지 않음(현장 확인 필요)
 
 ---
+
+<a id="versions"></a>
+
+## 고객 번들별 판정 기준과 검증 절차
+
+1. [루트 API](https://www.elastic.co/docs/api/elasticsearch/v9/operation/operation-info), 제품 매니페스트, [노드 정보](https://www.elastic.co/docs/api/elasticsearch/v9/operation/operation-nodes-info)의 버전과 수집 노드 수를 대조합니다. 패치 혼재도 표시합니다. [롤링 업그레이드](https://www.elastic.co/docs/deploy-manage/upgrade/deployment-or-cluster/elasticsearch) 중이라면 완료 후 재수집합니다. Serverless가 식별되면 Stack 기본값 비교를 중단합니다.
+2. `scope.versions`, `scope.excluded`, `skipped_rules`와 규칙 오류를 구분합니다. `scope.uncertain_defaults`는 근거가 부족해 보류한 대상·설정 조합 수입니다. 운영상 치명·주의는 제한된 평가에서도 노출됩니다. 버전 차이로 신규·해소 판정을 생략해도 수집된 누적 카운터와 구간 변화는 따로 검토합니다.
+3. [8.x 보관 문서와 9.x 통합 문서 정책](https://www.elastic.co/docs/get-started/versioning-availability)에 맞춰 링크를 선택합니다. 7.17은 보관 문서를 연결하되 제한된 관측만 제공합니다. 8.0~8.19와 7.17의 문서 경로는 [Elastic 보관 문서 트리](https://github.com/elastic/built-docs/tree/1dc2ecdce06ce70357f1f1d5ca9a9dc3837d38e2/html/en/elasticsearch/reference)에서 확인했습니다. 문서 경로 검증은 모든 과거 패치의 동작 검증과 별개입니다. 보고서는 오프라인으로 생성되며 링크를 직접 열 때 인터넷 접속이 필요합니다.
+4. [노드별 큐](https://www.elastic.co/docs/reference/elasticsearch/configuration-reference/thread-pool-settings)는 할당 CPU와 노드 버전으로 대조합니다. [mmap](https://www.elastic.co/docs/deploy-manage/deploy/cloud-on-k8s/virtual-memory)은 수집 호스트의 값으로 봅니다. [매핑 한도](https://www.elastic.co/docs/reference/elasticsearch/index-settings/mapping-limit)와 [벡터](https://www.elastic.co/docs/reference/elasticsearch/mapping-reference/dense-vector)는 명시값과 인덱스 생성 ID로 판단합니다. 내부 ID는 제품 버전 숫자와 다릅니다. [MapperService](https://github.com/elastic/elasticsearch/blob/v9.6.0/server/src/main/java/org/elasticsearch/index/mapper/MapperService.java#L109-L117), [DenseVectorFieldMapper](https://github.com/elastic/elasticsearch/blob/v9.6.0/server/src/main/java/org/elasticsearch/index/mapper/vectors/DenseVectorFieldMapper.java#L375-L383), [IndexVersions](https://github.com/elastic/elasticsearch/blob/v9.6.0/server/src/main/java/org/elasticsearch/index/IndexVersions.java)를 함께 확인했습니다.
+5. [알려진 문제](https://www.elastic.co/docs/release-notes/elasticsearch/known-issues)는 버전과 관측 증거를 함께 확인합니다. PEK 문구는 9.5.9 및 9.6.1 수정 경계를 적용합니다. 매핑만으로 HNSW 그래프가 실제로 어떤 값으로 생성됐는지, 특정 질의가 잘못된 결과를 냈는지 판정하지 않습니다. 고객 원본과 마스킹 매핑 파일은 공유하지 말고 외부 전달 전 요약을 직접 검토합니다.
+
+<a id="es96"></a>
+
+## Elasticsearch 9.6.0 변경 사항과 검증 범위
+
+9.5 기준 규칙 중 [호환성 변경](https://www.elastic.co/docs/release-notes/elasticsearch/breaking-changes), [지원 중단 예정 항목](https://www.elastic.co/docs/release-notes/elasticsearch/deprecations), [알려진 문제](https://www.elastic.co/docs/release-notes/elasticsearch/known-issues)와 관련된 부분을 대조했습니다. ECH 9.6.0 API 실번들 1건의 한·영 출력과 주요 판정을 대조했습니다. 아래 판정은 제한된 관측에 근거합니다.
+
+**9.6.0 실번들 검증 범위** — 노드별 버전, Health API, 워터마크, 인덱스 모드, ILM 관리 주체 및 스냅샷 이력을 대조했습니다. 서버 로그, 호스트 설정, 구간별 증가 속도는 이 API 번들만으로 확정할 수 없습니다.
+
+- [Lookup 모드](https://www.elastic.co/docs/reference/elasticsearch/index-settings/index-modules)는 일반 크기·정리 대상에서 분리하고 복제본 점검에는 포함합니다.
+- [ECH 모니터링 보존](https://www.elastic.co/docs/deploy-manage/monitor/stack-monitoring/ece-ech-stack-monitoring)은 실제 ILM 정책과 delete 단계 유무를 확인합니다. 보존 기간과 외부 삭제 여부는 운영자가 검증합니다.
+- OS-002는 관리형 호스트에서 참고로 분류하고, ILM-004는 관리형으로 표시된 정책만 발견되면 참고로 표시합니다. 두 등급은 분석 도구의 판단입니다.
+
+| 항목 | 판정과 한계 | 현장 확인 |
+| --- | --- | --- |
+| [lookup과 수명 주기](https://github.com/elastic/elasticsearch/blob/v9.6.0/server/src/main/java/org/elasticsearch/cluster/metadata/DataStream.java#L1531-L1553) | 9.6부터 lookup을 ILM-003과 ILM 정책 대상에서 제외합니다. metrics 이름만으로 관리 방식을 판단하지 않습니다. | `GET _data_stream/<name>`의 다음 세대와 backing index별 관리 주체를 비교하고 `GET <index>/_ilm/explain`을 확인합니다. |
+| [TSDS 최소 수명 주기](https://www.elastic.co/docs/manage-data/lifecycle/data-stream/dlm-minimum-lifecycle) | ILM-010은 다음 세대의 최소 수명 주기가 확인될 때만 참고로 표시합니다. rollover와 tail merge는 수행하지만 전역 보관 기간에 따른 삭제는 없습니다. COST-004는 사용하지 않는 ILM의 삭제 시점을 반영하지 않습니다. | `GET <name>/_lifecycle/explain`과 `index.lifecycle.prefer_ilm`을 확인합니다. 외부 삭제 작업은 별도 확인이 필요합니다. |
+| [Ingest 한도](https://www.elastic.co/docs/reference/elasticsearch/configuration-reference/ingest-settings) | ING-003은 개수가 한도 이상일 때 신규 생성에 대한 영향만 알립니다. 설정을 확인할 수 없으면 문서 기본값 10,000개와의 비교는 참고입니다. | `GET _ingest/pipeline`과 클러스터 설정을 대조합니다. 개별 1mb, 전체 25mb는 기본값입니다. JSON 파일 크기는 요청 본문이나 직렬화 크기와 다릅니다. |
+| [벡터 인덱스](https://www.elastic.co/docs/reference/elasticsearch/mapping-reference/dense-vector) | vectordb_columnar의 기본 codec, synthetic _source와 자동 preload를 구분합니다. query cache는 기본 활성화입니다. | [IndexMode](https://github.com/elastic/elasticsearch/blob/v9.6.0/server/src/main/java/org/elasticsearch/index/IndexMode.java)와 [IndexModule](https://github.com/elastic/elasticsearch/blob/v9.6.0/server/src/main/java/org/elasticsearch/index/IndexModule.java#L137-L154)을 참고하세요. dense_vector의 fields 응답 형식은 이 번들에서 판정하지 않습니다. |
+| [라우팅 설정](https://www.elastic.co/docs/reference/elasticsearch/index-settings/index-modules)과 S3 | IDX-016은 인덱스와 템플릿(인덱스·컴포넌트·레거시)의 명시값을 따로 집계합니다. [템플릿](https://www.elastic.co/docs/manage-data/data-store/templates)의 실제 적용 여부는 별도 확인합니다. SNP-008은 확인된 S3 옵션만 표시합니다. 9.4.0 이상에서 생성된 인덱스는 number_of_routing_shards가 문서 라우팅에 영향을 주지 않습니다. | 생성 버전, 템플릿, Upgrade Assistant와 [S3 클라이언트](https://github.com/elastic/elasticsearch/blob/v9.6.0/modules/repository-s3/src/main/java/org/elasticsearch/repositories/s3/S3ClientSettings.java)를 확인합니다. 연결 정보만으로 CCS 체이닝은 판단하지 않습니다. |
+| 9.5.0~9.5.8 및 9.6.0의 클러스터 상태 암호화 | LOG-001은 서버 로그 검사 범위에 `cannot wrap PEK for disk` 문구가 있을 때만 주의로 표시합니다. 현재 장애나 키 유실을 단정하지 않습니다. | 공식 알려진 문제의 복구 절차와 노드별 설정을 확인하세요. 비밀번호는 수집하거나 공유하지 마세요. |
+
+**고객 적용 전 검증 순서**
+
+1. 폐쇄망에서 [수집 API 목록](https://github.com/elastic/support-diagnostics/blob/f5bc314263842f9b2f9d9717cc7dc2dd46e2c127/src/main/resources/elastic-rest.yml)과 실제 9.6.0 api 및 local 번들의 입력 구조를 비교합니다.
+2. 우선 ILM/DLM 소유권, 한도 경계, lookup과 벡터 기본값을 원본 응답과 대조합니다. 누락과 403이 정상 판정으로 표시되지 않는지 확인합니다.
+3. 한·영 HTML, JSON 및 마스킹 요약을 대조합니다. 불일치가 있으면 원본을 외부로 반출하지 않고 최소 합성 사례로 재현한 뒤 재검증합니다.
 
 ## 1. Important settings configuration
 `https://www.elastic.co/docs/deploy-manage/deploy/self-managed/important-settings-configuration`

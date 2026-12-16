@@ -320,7 +320,8 @@ def test_capacity_and_mounts(path):
             snap = (((st.get(ix) or {}).get("settings") or {}).get("index") or {}).get("store") or {}
             return ix.startswith("partial-") or str((snap.get("snapshot") or {}).get("partial")).lower() == "true"
         base_pri = len([x for x in orig if not _partial(x.get("index", ""))])
-        r = analyze(root)
+        # Include every candidate so existing empty indices cannot hide the test rows.
+        r = analyze(root, thresholds={"top_n": len(ist["indices"])})
         g = dict((f.id, f) for f in r.findings)
         check("capacity: zero rule errors", not r.errors, str([e["rule"] for e in r.errors]))
         check("hot tier overall CPU saturation finding (HOT-005)", "HOT-005.hot" in g)
@@ -332,7 +333,7 @@ def test_capacity_and_mounts(path):
         rows = [row[0] for row in (e.evidence or {}).get("rows", [])] if e else []
         check("empty indices: the current write index is excluded",
               e is not None and ".ds-logs-z-default-2026.09.21-000009" not in rows and
-              all(("empty-legacy-%d" % k) in rows for k in range(6)), str(rows))
+              all(("empty-legacy-%d" % k) in rows for k in range(6)), "evidence row count = %d" % len(rows))
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
 

@@ -106,12 +106,8 @@ def r_datastream_small_rollover(ctx):
 
     Excluding the write index and partial (frozen) mounted backing indices (whose size is the cache size), if there are
     ds_min_backing_indices or more backing indices and the median size per primary shard is
-    below ds_small_backing_shard_gb, the data stream is listed. When its ILM rollover has no size or document condition
-    (max_primary_shard_size, max_size, max_docs, max_primary_shard_docs) the cause is rollover on age alone → Warning. When such a
-    condition exists (the built-in logs@lifecycle and metrics@lifecycle policies, and data stream lifecycle, roll over at 50GB per
-    primary shard) the stream simply receives little data → Info, and the advice is a longer max_age or fewer data streams. A stream
-    whose next generation is managed by data stream lifecycle is judged by the lifecycle; when the policy or its rollover action is
-    not in the bundle, or the stream has neither ILM nor lifecycle, the cause is shown as unknown or no automatic rollover (Info).
+    below ds_small_backing_shard_gb, the data stream is listed. Only a max_age without a size or document maximum
+    in ILM raises a warning. No actual rollover trigger is inferred from size.
     Data streams Elasticsearch manages for itself (ilm-history-*) are skipped.
     """
     rows = []
@@ -138,16 +134,21 @@ def r_datastream_small_rollover(ctx):
             lc = ds.get("lifecycle")
             dlm = "lifecycle" in str(ds.get("next_generation_managed_by") or "").lower() \
                 and "index lifecycle" not in str(ds.get("next_generation_managed_by") or "").lower()
-            if pol and not dlm:
+            if dlm:
+                pol = None
+                label = T("es96.minimum") if ctx.minimum_lifecycle(ds) else T("es96.dlm")
+            elif pol:
                 ro = ctx.rollover_conditions(pol)
                 if not ro:
                     label = T("rules.sharding.r_datastream_small_rollover.13")    # policy or rollover action not in the bundle
                 elif any(ro.get(k) for k in ("max_primary_shard_size", "max_size", "max_docs", "max_primary_shard_docs")):
                     label = T("rules.sharding.r_datastream_small_rollover.10")
-                else:
+                elif ro.get("max_age"):
                     label = T("rules.sharding.r_datastream_small_rollover.11")
+                else:
+                    label = T("rules.sharding.r_datastream_small_rollover.13")
             elif isinstance(lc, dict) and str(lc.get("enabled", True)).lower() != "false":
-                label = T("rules.sharding.r_datastream_small_rollover.10")    # data stream lifecycle: 50GB per primary shard
+                label = T("es96.dlm")
             else:
                 label = T("rules.sharding.r_datastream_small_rollover.14")    # neither ILM nor lifecycle: no automatic rollover
             rows.append([name, n_backing, fmt_bytes(med), pol or "-",
@@ -170,14 +171,14 @@ def r_datastream_small_rollover(ctx):
 def r_shard_size_distribution(ctx):
     """Reports the size distribution of user index primary shards (<1GB / 1-10GB / 10-50GB / 50GB+) as plain facts.
 
-    If user primaries with data (at least 1 document; partially mounted indices, whose size is the cache size, and write indices
+    If user primaries with data (lookup excluded, at least 1 document; partially mounted indices, whose size is the cache size, and write indices
     excluded; fully mounted searchable snapshots count) number oversharding_min_shards or more,
     the share under 10GB is >= oversharding_small_share_warn, and the total user data is at least oversharding_min_data_gb,
     it is a Warning for a 'cluster-wide oversharding trend'. If the conditions are not met, only the distribution is shown as Info.
     """
     skip = _write_indices(ctx)
     buckets = collections.OrderedDict([("<1GB", 0), ("1~10GB", 0), ("10~50GB", 0), (T("rules.sharding.r_shard_size_distribution.01"), 0)])
-    total_b, n, n_small = 0, 0, 0
+    total_b, n, n_small, lookup = 0, 0, 0, 0
     for s in ctx.shards:
         if (s.get("prirep") or "").lower() != "p":
             continue
@@ -190,6 +191,9 @@ def r_shard_size_distribution(ctx):
         except ValueError:
             continue
         if docs <= 0:
+            continue
+        if ctx.index_mode(idx) == "lookup":
+            lookup += 1
             continue
         n += 1
         total_b += b
@@ -208,18 +212,19 @@ def r_shard_size_distribution(ctx):
     ev = table([T("rules.sharding.r_shard_size_distribution.02"), T("rules.sharding.r_shard_size_distribution.03"), T("rules.sharding.r_shard_size_distribution.04")],
                [[k, fmt_num(v), "%.0f%%" % (v * 100.0 / n)] for k, v in buckets.items()])
     share = n_small / float(n)
+    note = T("ech.lookup") % lookup if lookup else ""
     if (n >= ctx.t["oversharding_min_shards"] and share >= ctx.t["oversharding_small_share_warn"]
             and total_b >= ctx.t["oversharding_min_data_gb"] * GB):
         return [Finding(
             "OVS-003", CAT, Severity.WARNING, T("rules.sharding.r_shard_size_distribution.05"),
             observed=T("rules.sharding.r_shard_size_distribution.06")
-                     % (fmt_num(n), share * 100, fmt_bytes(total_b)),
+                     % (fmt_num(n), share * 100, fmt_bytes(total_b)) + note,
             impact=T("rules.sharding.r_shard_size_distribution.07"),
             recommend=T("rules.sharding.r_shard_size_distribution.08"),
             evidence=ev, refs=[D_SHARDS], source="indices.json")]
     return [Finding("OVS-003", CAT, Severity.INFO, T("rules.sharding.r_shard_size_distribution.09"),
                     observed=T("rules.sharding.r_shard_size_distribution.10")
-                             % (fmt_num(n), fmt_bytes(total_b), share * 100),
+                             % (fmt_num(n), fmt_bytes(total_b), share * 100) + note,
                     evidence=ev, refs=[D_SHARDS], source="indices.json")]
 
 

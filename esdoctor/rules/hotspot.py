@@ -238,7 +238,7 @@ def r_template_conflict(ctx):
     Pattern overlap is decided by whether the two wildcard patterns can match a common name.
     """
     comp = []
-    for it in (ctx.index_templates or {}).get("index_templates") or []:
+    for it in dicts(ctx.index_templates.get("index_templates")):
         for pat in dig(it, "index_template", "index_patterns", default=[]) or []:
             comp.append((it.get("name"), pat))
     legacy = ctx.legacy_templates or {}

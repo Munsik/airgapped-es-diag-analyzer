@@ -5,7 +5,9 @@ import datetime
 import re
 
 from ..i18n import T
-from ..context import _parse_iso
+from ..context import _parse_iso, _flat_get
+from .settings import _node_settings
+from ..settings_kb import DOCS, KB
 from ..model import Finding, Severity, table
 from ..util import dig, fmt_bytes, fmt_num, dicts, num, items
 
@@ -31,7 +33,7 @@ def _days_until(ctx, dt):
 def r_license(ctx):
     """license.status != active → Critical. A trial license (30 days at most) → Warning while it runs. Time to expiry <= license_expiry_days_crit days → Critical, <= warn days → Warning, otherwise OK. The reference time is the bundle collection time."""
     lic = ctx.license or {}
-    if not lic:
+    if not lic or not isinstance(lic.get("status"), str) or not lic["status"].strip():
         return []
     status = (lic.get("status") or "").lower()
     exp = _parse_iso(lic.get("expiry_date"))
@@ -41,7 +43,7 @@ def r_license(ctx):
                 ["issued_to", lic.get("issued_to")],
                 ["expiry", lic.get("expiry_date") or T("rules.ops.r_license.03")],
                 ["max_nodes / max_resource_units",
-                 "%s / %s" % (lic.get("max_nodes"), lic.get("max_resource_units"))]])
+                 " / ".join(str(lic[k]) if lic.get(k) is not None else "-" for k in ("max_nodes", "max_resource_units"))]])
     if status not in ("active",):
         return [Finding("LIC-001", CAT, Severity.CRITICAL, T("rules.ops.r_license.04"),
                         observed="license status=%s (%s)" % (status, lic.get("type")),
@@ -252,7 +254,7 @@ def r_ilm(ctx):
     # User indices not managed by ILM
     unmanaged = []
     for name, ex in items(ctx.ilm_explain):
-        if ctx.is_system_index(name):
+        if ctx.is_system_index(name) or ctx.lookup_unmanaged(name):
             continue
         if isinstance(ex, dict) and ex.get("managed") is False and not ctx.dlm_managed(name):
             size = num(ctx.indices_stats, name, "primaries", "store", "size_in_bytes")
@@ -266,7 +268,7 @@ def r_ilm(ctx):
             impact=T("rules.ops.r_ilm.12"),
             recommend=T("rules.ops.r_ilm.13"),
             evidence=table(["index", T("rules.ops.r_ilm.14")], [r[:2] for r in unmanaged[: ctx.t["top_n"]]]),
-            source="commercial/ilm_explain.json"))
+            source="commercial/ilm_explain.json / settings.json / commercial/data_stream.json / indices_stats.json"))
     return out
 
 
@@ -468,7 +470,124 @@ def r_monitoring(ctx):
         source="indices_stats.json")]
 
 
+D_MINIMUM = DOCS["minimum"]
+D_INGEST = DOCS["ingest"]
+D_DEPRECATED = ("Elasticsearch 9.6.0 deprecations", "https://www.elastic.co/docs/release-notes/elasticsearch/deprecations")
+D_ROUTING = ("General index settings", "https://www.elastic.co/docs/reference/elasticsearch/index-settings/index-modules")
+
+
+def r_minimum_lifecycle(ctx):
+    """Report a minimum lifecycle only when both fields in the stream response confirm it."""
+    rows = [[ds["name"], "true", ds["next_generation_managed_by"]] for ds in dicts(ctx.data_streams)
+            if isinstance(ds.get("name"), str) and ctx.minimum_lifecycle(ds)]
+    if not rows:
+        return []
+    return [Finding(
+        "ILM-010", CAT, Severity.INFO, T("es96.lc.title"),
+        observed=T("es96.lc.obs") % len(rows), impact=T("es96.lc.impact"), recommend=T("es96.lc.check"),
+        evidence=table(["data stream", "minimum_lifecycle_enabled", "next_generation_managed_by"],
+                       sorted(rows)[:ctx.t["top_n"]]),
+        refs=[D_MINIMUM], source="commercial/data_stream.json")]
+
+
+def _pipeline_limit(ctx):
+    """Cluster API overrides beat node settings. Never treat the published default as a measured limit."""
+    key = "ingest.pipeline.max_pipelines"
+    for scope in ("transient", "persistent"):
+        for response in (ctx.cluster_settings, ctx.cluster_settings_defaults):
+            value = _flat_get(response.get(scope), key)
+            if value is not None:
+                return value, scope
+    default = KB[key]["default"]
+    values = {str(n.setting(key, default)) for n in ctx.nodes}
+    if len(values) > 1:
+        return None, None
+    value = _flat_get(ctx.cluster_settings_defaults.get("defaults"), key)
+    if value is not None:
+        return value, "cluster_settings_defaults.json"
+    if ctx.nodes and all(n.setting(key) is not None for n in ctx.nodes):
+        return values.pop(), "nodes.json"
+    return default, None
+
+
+def r_pipeline_limit(ctx):
+    """Compare only pipeline counts. The bundle is not the serialized cluster state."""
+    if not ctx.pipelines or not all(isinstance(v, dict) and isinstance(v.get("processors"), list)
+                                    for v in ctx.pipelines.values()):
+        return []
+    count = len(ctx.pipelines)
+    limit, origin = _pipeline_limit(ctx)
+    if not re.fullmatch(r"[1-9][0-9]{0,9}", str(limit)) or count < int(limit):
+        return []
+    measured = origin is not None
+    origin = origin or T("es96.published")
+    return [Finding(
+        "ING-003", CAT, Severity.WARNING if measured else Severity.INFO,
+        T("es96.ing.title"), observed=T("es96.ing.obs") % (count, int(limit), origin),
+        impact=T("es96.ing.impact"), recommend=T("es96.ing.check"),
+        evidence=table(["pipelines.json", "ingest.pipeline.max_pipelines", T("es96.origin")], [[count, limit, origin]]),
+        refs=[D_INGEST], source="pipelines.json / cluster_settings.json / cluster_settings_defaults.json / nodes.json")]
+
+
+def r_routing_deprecation(ctx):
+    """List stored declarations. A template need not be active or win precedence."""
+    key = "index.number_of_routing_shards"
+    indices, templates = [], []
+
+    def record(kind, name, settings):
+        value = _flat_get(settings, key)
+        if not isinstance(name, str) or not name or not re.fullmatch(r"[1-9][0-9]*", str(value)):
+            return
+        if kind == "index":
+            indices.append([kind, name, value, _flat_get(settings, "index.version.created_string") or "-"])
+        else:
+            templates.append([kind, name, value, "-"])
+
+    for name, body in items(ctx.index_settings):
+        if not ctx.is_system_index(name) and not ctx.is_searchable_snapshot(name):
+            record("index", name, dig(body, "settings"))
+    for kind, data in (("index_template", ctx.index_templates), ("component_template", ctx.component_templates)):
+        for entry in dicts(data.get(kind + "s")):
+            record(kind, entry.get("name"), dig(entry, kind, "template", "settings"))
+    for name, body in items(ctx.legacy_templates):
+        record("legacy_template", name, dig(body, "settings"))
+    if not indices and not templates:
+        return []
+    # Keep at least one example from both scopes when space permits.
+    groups = [sorted(group, key=lambda row: row[:2]) for group in (templates, indices)]
+    rows = [group[i] for i in range(max(map(len, groups))) for group in groups if i < len(group)]
+    return [Finding(
+        "IDX-016", "settings", Severity.INFO, T("es96.idx.title"),
+        observed=T("es96.idx.obs") % (len(indices), len(templates)),
+        impact=T("es96.idx.impact"), recommend=T("es96.idx.check"),
+        evidence=table(["type", "name", key, "index.version.created_string"], rows[:ctx.t["top_n"]]),
+        refs=[D_DEPRECATED, D_ROUTING, ("Templates", "https://www.elastic.co/docs/manage-data/data-store/templates")],
+        source="settings.json / index_templates.json / component_templates.json / templates.json")]
+
+
+def r_s3_deprecation(ctx):
+    """Check the exact S3 option in repository and node settings. Never copy a settings object into evidence."""
+    rows = []
+    for repo in dicts(ctx.repositories):
+        if repo.get("type") == "s3" and isinstance(repo.get("name"), str):
+            value = dig(repo, "settings", "disable_chunked_encoding")
+            if str(value).lower() in ("true", "false"):
+                rows.append(["repositories.json", repo["name"], "disable_chunked_encoding", str(value).lower()])
+    for node in ctx.nodes:
+        for key, value in _node_settings(node).items():
+            if re.fullmatch(r"s3\.client\.[^.]+\.disable_chunked_encoding", key) and str(value).lower() in ("true", "false"):
+                rows.append(["nodes.json", node.name, key, str(value).lower()])
+    if not rows:
+        return []
+    return [Finding(
+        "SNP-008", CAT, Severity.INFO, T("es96.s3.title"),
+        observed=T("es96.s3.obs") % len(rows), impact=T("es96.s3.impact"), recommend=T("es96.s3.check"),
+        evidence=table([T("es96.origin"), "repository / node", "setting", "value"], rows[:ctx.t["top_n"]]),
+        refs=[D_DEPRECATED], source="repositories.json / nodes.json")]
+
+
 RULES = [
+    r_minimum_lifecycle, r_pipeline_limit, r_routing_deprecation, r_s3_deprecation,
     r_monitoring,
     r_license, r_snapshots, r_ilm, r_ml_transform, r_certificates,
     r_security_enabled, r_geoip, r_ccr,

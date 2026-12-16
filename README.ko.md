@@ -4,14 +4,16 @@
 
 **진단 파일을 사이트 밖으로 내보내지 않고 Elasticsearch 진단 번들을 분석합니다.**
 
-**버전 0.14.3** · 판정 기준 Elasticsearch 9.5 공식 문서 · Python 3.8+ · 외부 의존성 없음
+**버전 0.15.0** · Elasticsearch 8.0~8.19 및 9.0~9.6 버전별 판정 · Python 3.8+ · 외부 의존성 없음
 
 Elastic [support-diagnostics](https://github.com/elastic/support-diagnostics) 가 만든 진단 번들을 **폐쇄망 안에서** 분석해 클러스터의 현재 이슈·잠재 이슈·설정 위험을 리포트로 만듭니다.
 
 보안 등급 때문에 진단 파일을 외부로 반출할 수 없는 환경을 위해 만들었습니다.
 네트워크 호출이 없고, Python 표준 라이브러리만 사용합니다.
 
-> **검증 범위: api 모드(ECH 9.4.4·9.5.3)와 local 모드(self-managed 8.19.21 단일 노드, 서버 로그·`syscalls/` 포함) 실번들로 검증되었습니다. remote 모드와 다중 노드 local 모드 번들은 아직 실번들로 검증하지 않았습니다.**
+> **검증 범위: api 모드(ECH 9.4.4·9.5.3·9.6.0)와 local 모드(self-managed 8.19.21 단일 노드, 서버 로그·`syscalls/` 포함) 실번들로 검증되었습니다. remote 모드와 다중 노드 local 모드 번들은 아직 실번들로 검증하지 않았습니다.**
+>
+> **9.6.0 검증 범위**  공식 문서와 v9.6.0 소스를 대조하고 합성 번들로 검증했습니다. 9.6.0 ECH API 실번들 1건으로 수집 형식과 판정 결과도 확인했습니다. [변경 근거와 현장 확인 절차](COVERAGE.ko.md#es96)를 참고하세요.
 >
 > **이 도구는 Elastic 공식 지원 도구가 아니며, Elastic 공식 Support 팀의 분석을 대체하지 않습니다.** 판정은 번들에 기록된 사실과 공개된 공식 문서 기준에 근거합니다. 모든 판정에 그 근거가 공식 기준인지, ES 가 보고한 사실인지, 도구가 정한 임계값인지 표기합니다.
 
@@ -41,17 +43,17 @@ Elastic [support-diagnostics](https://github.com/elastic/support-diagnostics) �
 
 - **폐쇄망 전제** — 외부 통신·CDN·폰트·패키지 설치 없음. 저장소를 그대로 반입해 실행
 - **의존성 없음** — Python 3.8 이상 표준 라이브러리만 사용
-- **133개 판정 룰** — 단일 번들 122개 + 두 번들 비교 11개
+- **137개 판정 룰** — 단일 번들 126개 + 두 번들 비교 11개
 - **병목 요약** — 리포트 맨 위에서 다섯 가지 질문(색인이 따라가는가, 검색이 느린가, 스토리지가 한계인가, 재시작이 수치를 왜곡하는가, 용량 부족인가 편중인가)에 답합니다. 증상을 먼저 보고, 그 증상을 설명하는 판정을 이어서 짚습니다
 - **스토리지 비용** — 롤오버 후에도 hot 에 남은 데이터, 검색되지 않는 replica, tier 간 디스크 사용 차이, 수집 대상 tier 가 며칠치 수집량을 더 받을 수 있는지
 - **원인 단위 조치 우선순위** — 같은 원인에서 나온 판정(예: yellow·미할당 샤드·allocation explain·replica 초과)은 대표 1건으로 묶고 나머지는 관련 판정으로 표시
 - **판정 근거 구분** — 모든 판정에 공식 기준 / 사실 보고 / 도구 판단 / 비교 계산 표기
-- **설정 변경 분석** — 기본값과 다른 클러스터·노드·인덱스 설정을 원래 기본값, dynamic/static, 의미, 올렸을 때·내렸을 때의 영향과 함께 보고(설정 100종 지식 베이스)
+- **설정 변경 분석** — 기본값과 다른 클러스터·노드·인덱스 설정을 원래 기본값, dynamic/static, 의미, 올렸을 때·내렸을 때의 영향과 함께 보고(설정 104종 지식 베이스)
 - **과다 샤딩 분석** — 인덱스별로 줄일 수 있는 샤드 수, 데이터 스트림 롤오버 과다, 샤드 크기 분포
 - **tier 인식** — hot/warm/cold/frozen 을 구분해 같은 역할끼리만 비교
 - **비교 모드** — 이전 번들과 비교해 누적 카운터를 "지금도 증가 중인가" 로 판정하고, 노드별 이전/지금 표를 보여 줌. 번들이 3개 이상이면 사이징용 구간별 처리량(peak/off-peak)도 계산
 - **대형 번들 대응** — 수백 MB 파일(cluster_state, mapping)은 필요한 조각만 파싱하거나 인덱스 단위로 요약하며 읽어 메모리를 제한
-- **번들 활용 범위 명시** — 진단 번들 104개 파일 중 63개를 판정에 사용, 나머지 41개는 중복·기능 미사용 시 비어 있음·판정 대상 아님으로 사유를 [COVERAGE.md](COVERAGE.md) 에 기록
+- **기존 번들 활용 범위** — 9.4.4 및 9.5.3 진단 번들 104개 파일 중 63개를 판정에 사용, 나머지 41개는 중복·기능 미사용 시 비어 있음·판정 대상 아님으로 사유를 [COVERAGE.md](COVERAGE.md) 에 기록
 - **미수집·도구 오류 구분** — 파일이 없으면 판정하지 않고, 룰 하나가 실패해도 리포트는 끝까지 생성
 - **투명한 명세** — 판정 조건·임계값을 코드에서 자동 추출한 [RULES.md](RULES.md)
 - **단일 파일 HTML 리포트** — 인라인 CSS/JS 만 사용해 어떤 브라우저에서도 오프라인으로 열림
@@ -179,15 +181,18 @@ bash tools/build_binary.sh     # dist/esdoctor (PyInstaller, 빌드 전용 가�
 
 | 항목 | 값 |
 | --- | --- |
-| 판정 기준 Elasticsearch 버전 | **9.5** |
-| 공식 문서 대조 시점 | 2026-10 |
-| 실번들 검증 | 9.4.4(ECH, 3노드 단일 tier) · 9.5.3(ECH, 14노드 hot/warm/cold/frozen) — api 모드 |
-| 검증된 수집 모드 | **api**(위 두 번들) · **local**(diagnostics 9.4.1 로 수집한 self-managed ES 8.19.21 단일 노드, Rocky Linux 9). **remote 와 다중 노드 local 은 미검증** |
+| 판정 기준 Elasticsearch 버전 | **9.6** |
+| 공식 문서 대조 시점 | 2026-12 |
+| 실번들 검증 | 9.4.4(ECH, 3노드 단일 tier) · 9.5.3(ECH, 14노드 hot/warm/cold/frozen) · 9.6.0(ECH) — api 모드 |
+| 검증된 수집 모드 | **api**(위 번들) · **local**(diagnostics 9.4.1 로 수집한 self-managed ES 8.19.21 단일 노드, Rocky Linux 9). **remote 와 다중 노드 local 은 미검증** |
 | 대형 번들 검증 | 9.5.3 번들(인덱스 2,494개, cluster\_state 190MB, mapping 178MB): 분석 7초, 최대 메모리 약 0.9GB |
-| 지원 최소 버전 | 8.0(미만은 해당 버전에 있는 API 범위에서만 동작) |
+| 지원 최소 버전 | 8.0 (이전 버전은 일부 관측만 표시) |
 
-기준은 `esdoctor/__init__.py` 에 고정되어 있고 모든 리포트 상단에 표기됩니다.
-기준보다 새로운 버전을 분석하면 `VER-001`(참고)이 표시됩니다.
+**9.6은 문서 검토 상한입니다.** 보고서의 분석 범위에서 실제 버전 출처와 수집 노드 수를 먼저 확인하세요. `version.json`, 매니페스트의 제품 버전, 개별 노드 버전을 대조합니다. 진단 도구 버전은 사용하지 않습니다.
+
+- 8.x는 해당 마이너의 [보관 문서](https://www.elastic.co/guide/en/elasticsearch/reference/8.19/index.html), 9.x는 [버전 표시가 있는 통합 문서](https://www.elastic.co/docs/get-started/versioning-availability)를 판정별로 연결합니다. 분석 중 외부로 접속하지 않습니다.
+- 버전 혼재, 근거 누락, 미지원 버전, 사전 릴리스, Serverless는 `VER-001`로 범위를 제한합니다. 이 경우 일부 관측과 확인 가능한 노드 큐 차이만 남기고 조치 문구를 보류합니다. 버전이 다른 스냅샷의 신규·해소 판정(`DIF-012`)도 보류합니다.
+- 기존 인덱스는 `index.version.created`와 명시된 설정을 확인합니다. 근거가 부족한 기본값 비교는 제외하고 개수를 표시합니다. [판정 범위와 고객 번들 확인 절차](COVERAGE.ko.md#versions)를 참고하세요.
 
 ### 버전에 따라 판정이 갈리는 지점
 
@@ -198,11 +203,16 @@ bash tools/build_binary.sh     # dist/esdoctor (PyInstaller, 빌드 전용 가�
 | 8.5 | DISK-\* | 디스크 워터마크에 max\_headroom(low 200GB / high 150GB / flood 100GB) 반영 |
 | 8.8 | IDX-015 | `index.translog.flush_threshold_size` 기본값 10GB(이전 512MB) |
 | 8.14 | VEC-002 | dense\_vector index\_options 미지정 시 int8\_hnsw 기본 |
+| 8.16 | SYS-001 | mmap 권장 vm.max_map_count가 262144에서 1048576으로 바뀝니다. 부트스트랩 최솟값은 262144입니다. [공식 문서](https://www.elastic.co/docs/deploy-manage/deploy/cloud-on-k8s/virtual-memory) |
 | 8.16 | SET-001 | `cluster.routing.allocation.allow_rebalance` 기본값이 always(이전 또는 balanced allocator 는 indices_all_active) |
 | 9.1 | VEC-002 | 384차원 이상 float 벡터는 bbq\_hnsw 기본 |
+| 9.0 | SET-004 | search 큐 기본값은 1000에서 계산한 풀 크기의 1000배로 변경됩니다. [공식 문서](https://www.elastic.co/docs/reference/elasticsearch/configuration-reference/thread-pool-settings) |
 | 9.0 | IDX-013 | 새 `logs-*-*` data stream 에 logsdb 자동 적용. 8.x 에서 업그레이드하기 전부터 있던 data stream 은 그대로 |
 | 9.2 | VEC-003 | `index.mapping.exclude_source_vectors` 기본 적용 |
+| 9.2 | SET-004 | write 큐 기본값은 10000에서 max(10000, 750 × 할당 CPU 수)로 변경됩니다. [공식 문서](https://www.elastic.co/docs/reference/elasticsearch/configuration-reference/thread-pool-settings) |
+| 9.3 | MAP-006, SET-006 | nested 필드 한도는 인덱스 생성 ID 기준입니다. 9050000 이상 100, 이전 50이며 확정할 수 없으면 비교를 보류합니다. [공식 문서](https://www.elastic.co/docs/reference/elasticsearch/index-settings/mapping-limit) |
 | 9.5 | SET-006, DISK-006, DISK-007, IDX-013, PERF-008, OPS-007 | merge policy 기본값 변경(segments_per_tier 8, floor_segment 16mb, max_merge_at_once 16), columnar·logsdb_columnar 는 best_compression·synthetic _source 기본, vectordb_document 는 index.store.preload 자동 설정, 모니터링 플러그인 수집 10.0 제거 예고 |
+| 9.6 | ILM-003, ILM-010, ING-003, IDX-016, SNP-008, LOG-001, COST-004, OVS-002 | lookup 제외, 최소 수명 주기, ingest 한도, 지원 중단 예정 설정, 9.5.0~9.5.8 및 9.6.0 PEK 로그. SET-006, DISK-006/007, IDX-013, PERF-008은 vectordb_columnar를 구분합니다. |
 
 ---
 
@@ -212,8 +222,8 @@ bash tools/build_binary.sh     # dist/esdoctor (PyInstaller, 빌드 전용 가�
 
 | 단계 | 의미 |
 | --- | --- |
-| 치명 | 지금 장애 중이거나 방치하면 곧 장애가 되는 항목 |
-| 주의 | 성능·안정성·복구력이 이미 손상된 항목 |
+| 치명 | 영향 범위와 현재 상태를 즉시 확인할 항목 |
+| 주의 | 성능, 안정성 또는 복구 관련 위험을 점검할 항목 |
 | 참고 | 맥락 정보, 개선 여지 |
 | 정상 | 점검했고 문제가 없는 항목(점검 범위를 보이기 위해 남김) |
 
@@ -221,16 +231,16 @@ bash tools/build_binary.sh     # dist/esdoctor (PyInstaller, 빌드 전용 가�
 
 | 구분 | 의미 | 판정 ID 수 |
 | --- | --- | --- |
-| 공식 기준 | 판정 기준이 Elastic 공식 문서에 명시(예: heap ≤ RAM 50%, 샤드 10~50GB·2억건, 워터마크, 설정 기본값) | 57 |
-| 사실 보고 | ES 가 보고한 상태·오류·설정을 그대로 전달, 임계값 없음(예: red, ILM 오류) | 56 |
-| 도구 판단 | 공식 수치가 없어 도구가 정한 임계값(예: CPU 당 load15 1.0, 평균 검색 지연 200ms) | 71 |
-| 비교 계산 | 두 번들 간 증가분·증가율·선형 외삽 | DIF-001~013 |
+| 공식 기준 | 판정 기준이 Elastic 공식 문서에 명시(예: heap ≤ RAM 50%, 샤드 10~50GB·2억건, 워터마크, 설정 기본값) | 56 |
+| 사실 보고 | ES 가 보고한 상태·오류·설정을 그대로 전달, 임계값 없음(예: red, ILM 오류) | 60 |
+| 도구 판단 | 공식 수치가 없어 도구가 정한 임계값(예: CPU 당 load15 1.0, 평균 검색 지연 200ms) | 72 |
+| 비교 계산 | 두 번들 간 증가분·증가율·선형 외삽 | DIF-001~014 |
 
 고객에게 전달할 때 "공식 기준·사실 보고" 는 근거로, "도구 판단" 은 권고로 제시하십시오.
 
 ### 종합 판정
 
-치명·주의 건수로만 정합니다. 치명이 있으면 **조치 필요**, 주의 5건 이상이면 **점검 권고**, 주의 1~4건이면 **양호(개선 여지)**, 없으면 **양호** 입니다.
+치명이 있으면 **조치 필요**, 주의가 있으면 **점검 권고**입니다. 치명과 주의가 없어도 입력 누락, 규칙 오류, 모듈 제한 또는 버전 혼재로 일부 점검을 보류한 경우 **부분 평가**입니다. 나머지는 **양호**입니다. JSON의 기존 `fair`(주의 1~4건)와 `review`(5건 이상)는 유지하고 `partial`을 추가했습니다.
 가중치 점수는 쓰지 않습니다. 공식 기준이 없는 임의 산식이고, 대형 클러스터에서는 쉽게 0점이 되어 정보가 없기 때문입니다.
 
 ### 확인하지 못한 항목
@@ -288,7 +298,7 @@ frozen 전용 노드는 shared cache 가 디스크 대부분을 미리 점유하
 | --- | --- |
 | OVS-001 | primary 2개 이상 인덱스의 샤드당 평균이 공식 하한 10GB 미만 → 줄일 수 있는 샤드 = (현재 − ceil(크기/50GB)) × (1 + replica) |
 | OVS-002 | 데이터 스트림 백킹 인덱스의 샤드당 크기 중앙값이 1GB 미만(롤오버 과다) |
-| OVS-003 | 사용자 primary 샤드 크기 분포(<1GB / 1~10GB / 10~50GB / 50GB+), 10GB 미만이 80% 이상이면 전반적 과다 샤딩 |
+| OVS-003 | lookup 제외. 사용자 primary 샤드 크기 분포(<1GB / 1~10GB / 10~50GB / 50GB+), 10GB 미만이 80% 이상이면 전반적 과다 샤딩 |
 
 데이터 스트림의 현재 write index 는 채워지는 중이라 크기 판정에서 제외합니다.
 
@@ -326,16 +336,20 @@ logsdb 는 공간 효율이 좋아 대개 50GB 보다 2억건에 먼저 닿습�
 
 ## 리포트 구성
 
-HTML 리포트(단일 파일)의 순서입니다. Markdown·콘솔도 같은 내용을 담습니다.
+**HTML 요약 화면**에서 심각도 범례를 누르면 해당 판정만 표시됩니다. 영역별 막대를 누르면 해당 영역의 치명·주의 항목으로 이동합니다. 조치 우선순위에서 항목을 누르면 필터가 초기화되고 해당 판정과 공식 문서를 볼 수 있습니다. 그래프는 외부 요청 없이 단일 HTML에서 작동합니다.
 
-1. 헤더 — 클러스터, 버전, 배포 형태, 수집 시각·모드, 도구 버전·판정 기준, 종합 판정, 심각도 분포
+노드별 사용률은 관측값이 있는 노드 중 상위 5대까지 표시합니다. 디스크·CPU·메모리 압력을 전환하거나 노드를 눌러 전체 표와 대조하세요. 저장 공간 전망은 COST-004의 계산 근거가 있을 때만 표시합니다. 한 시점에서 추정한 일수이며 노드별 소진일을 예측하지 않습니다. 정상 판정을 숨겨도 분포 합계에는 포함됩니다.
+
+HTML 보고서 구성은 다음과 같습니다. Markdown과 콘솔에는 텍스트로 판정 근거가 제공됩니다.
+
+1. 헤더와 분석 범위(완료, 미실행, 오류, 검증 한계) — 클러스터, 버전, 배포 형태, 수집 시각·모드, 도구 버전·판정 기준, 종합 판정, 심각도 분포
 2. **병목 요약** — 다섯 가지 질문별 판단, 그 판단의 근거가 된 증상과 판정, 다음에 볼 곳(아래 참고)
 3. 조치 우선순위 — 치명·주의 목록, 클릭하면 해당 판정으로 이동
 4. **영역별 점검 결과** — 가용성 / 자원·용량 / 데이터 구조 / 성능 / 데이터 보호·운영 / 보안 / 구성의 상태와 건수
 5. 이전 번들 대비 변화(`--baseline` 지정 시), 노드별 이전/지금 표 포함
 6. 노드 상태 한눈에 보기 — heap·CPU·load·디스크·샤드 수 막대
 7. 저장 용량 상위 인덱스
-8. 필터 — 심각도 × 분류 조합, 그리고 인덱스·노드·tier 이름으로 판정과 근거 표의 행을 거르는 검색창
+8. 심각도, 분류, 판정 근거와 검색어를 함께 적용합니다. 일치하는 근거 행은 자동으로 펼쳐집니다. 초기화하면 전체 목록이 복원됩니다.
 9. 판정 결과 — 헬스 체크 영역 순서로, 관측 / 영향 / 권고 / 근거 표 / 출처 파일 / 참고 문서, 근거 구분 표기
 10. 판정 근거 구분 설명, 확인하지 못한 항목(입력 미수집·도구 오류)
 
@@ -395,7 +409,7 @@ python3 analyze.py diagnostic.zip --support-summary support-summary.md --mask st
 
 | 문서 | 내용 |
 | --- | --- |
-| [RULES.ko.md](RULES.ko.md) ([English](RULES.md)) | 133개 룰 전체 명세 — 판정 조건, 임계값(현재 값·출처), 필요 입력, 참고 문서, 설정 지식 베이스. **코드에서 자동 생성** |
+| [RULES.ko.md](RULES.ko.md) ([English](RULES.md)) | 137개 룰 전체 명세 — 판정 조건, 임계값(현재 값·출처), 필요 입력, 참고 문서, 설정 지식 베이스. **코드에서 자동 생성** |
 | [COVERAGE.ko.md](COVERAGE.ko.md) ([English](COVERAGE.md)) | Elastic 공식 문서 항목별 반영 여부와 판정할 수 없는 항목의 이유 |
 | [CHANGELOG.ko.md](CHANGELOG.ko.md) ([English](CHANGELOG.md)) | 변경 이력 — 이전 동작 → 현재 동작과 근거 |
 
@@ -453,20 +467,25 @@ def r_example(ctx):
 ## 검증
 
 ```bash
+bash tests/run_all.sh                 # 합성 데이터와 문서 검증
 bash tests/run_all.sh diagnostic.zip
 ```
 
+실번들이 필요한 검사의 수치는 기존 기준 번들의 과거 결과입니다. 9.6.0 ECH API 실번들은 별도로 점검했습니다.
+
 | 검사 | 내용 | 현재 결과 |
 | --- | --- | --- |
-| `tests/lint_format.py` | `%` 포맷 문자열 정적 검사 — 실행되지 않는 분기의 포맷 오류까지 | 1040개, 문제 0 |
+| `tests/lint_format.py` | `%` 포맷 문자열 정적 검사 — 실행되지 않는 분기의 포맷 오류까지 | 1098개, 문제 0 |
 | `tests/verify_logic.py` | 계산 로직 단정문 — 워터마크, GC 로그, 설정 지식 베이스 교차 검증, 다중 tier·마운트 인덱스·쓰기 차단 재현. 한국어·영어 두 언어로 실행 | 110개 통과 |
-| `tests/drive_branches.py` | 시나리오 63개로 모든 판정 분기를 강제 실행하고 심각도까지 확인 | 63개 통과, 미실행 판정 분기 0 |
+| `tests/drive_branches.py` | 합성 다중 노드 번들로 시나리오 64개의 예상 판정과 심각도 확인 | 64개 통과, 실패 0 |
 | `tests/fuzz_rules.py` | 필드 누락·null·문자열 숫자 변형(`--harsh` 는 임의 타입) | 실패 0 |
 | `tools/gen_rules_doc.py --check` | 임계값·docstring 정합성 | 문제 0 |
 | `tests/test_local_mode.py` | local/remote 모드 전용 처리(logs/ 오탐·gz·이중 집계, syscalls/ 분기, 수집 실패 안내)를 합성 데이터로 검증. 외부 번들 불필요 | 실패 0 |
 | `tests/test_logsdb.py` | 문서 수 한도·logsdb·force merge 판정(SHD-008·013·014·015, IDX-013, ILM-007·008·009)의 모든 분기를 합성 데이터로 두 언어 모두 검증. 외부 번들 불필요 | 실패 0 |
 | `tests/test_write_path.py` | 쓰기 경로·운영 판정(PERF-012, OS-007, SHD-016, IDX-014·015, CLU-017, MAP-004, DIF-013)의 분기를 합성 데이터로 두 언어 모두 검증. 외부 번들 불필요 | 실패 0 |
 | `tests/test_doc_audit.py` | 공식 문서 재대조로 고친 부분(JVM-002 oops 플래그, CLU-007, DISK-006, DISK-007, IDX-013, CLU-015, SHD-010, MAP-006, max_headroom 조건, 개발 모드, 상황에 따라 달라지는 설정 기본값)을 합성 데이터로 두 언어 모두 검증. 외부 번들 불필요 | 실패 0 |
+| `tests/test_versions.py` | 27개 마이너 버전, 노드 혼재, 생성 ID, 공식 문서 및 마스킹 | 9개 통과 |
+| `tests/test_es96.py` | 9.6 전용 판정, 버전 경계, 데이터 누락, 한·영 리포트(합성 데이터) | 20개 통과 |
 | `tests/test_es95.py` | 버전별 기본값: merge policy 기본값, 8.16 부터의 allow_rebalance, columnar·logsdb_columnar·vectordb_document index mode(DISK-006, DISK-007, IDX-013, PERF-008, SET-006), 모니터링 플러그인 deprecation(OPS-007)을 합성 데이터로 두 언어 모두 검증. 외부 번들 불필요 | 실패 0 |
 | `tests/test_audit_0143.py` | 0.14.3 로직 점검 수정 사항: transient 우선 설정, failure store 인덱스, API 오류 응답을 없는 파일로 처리, 비교 기준 번들 선택, 재시작을 반영한 증가분(DIF-005/006/007), DIF-013 우선 판정, 사용 바이트와 tier 구성 기준 DIF-008, DIF-009 최소 처리량, skipped 규칙의 DIF-012, time-based merge policy, gz 로그 tail, OVS-001 shrink 약수, 롤오버된 인덱스의 MAP-004, 컨테이너 판별(OS-001), 실제 Elastic Cloud 번들 점검 수정 사항(JVM memory pressure, io_ticks 보정, time-based 세그먼트 등)을 합성 데이터로 검증. 외부 번들 불필요 | 실패 0 |
 | `tests/test_bottleneck_cost.py` | 병목 요약, 최근 재시작 노드의 비교 제외(HOT-001·002, PERF-012, DIF-009), FRZ-002, PERF-013, ING-001, COST-001~006, 증상 tier 로 좁힌 병목 원인, tier 단위 DIF-008, DIF-014 구간 검사, tier 단위 SET-005 를 합성 데이터로 두 언어 모두 검증. 외부 번들 불필요 | 실패 0 |
@@ -534,6 +553,7 @@ bash tests/run_all.sh diagnostic.zip
 │   ├── test_write_path.py      # 쓰기 경로·운영 판정 검증(합성 데이터)
 │   ├── test_bottleneck_cost.py # 병목 요약·스토리지 비용 판정 검증(합성 데이터)
 │   ├── test_doc_audit.py       # 공식 문서 재대조 수정 사항 검증(합성 데이터)
+│   ├── test_es96.py            # 9.6 합성 번들 검증
 │   ├── test_es95.py            # Elasticsearch 9.5 기준 검증(합성 데이터)
 │   ├── test_audit_0143.py      # 0.14.3 로직 점검 검증(합성 데이터)
 │   └── make_broken_bundle.py   # 장애 주입 번들 생성

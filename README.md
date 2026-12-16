@@ -4,14 +4,16 @@ English · [한국어](README.ko.md)
 
 **Analyze Elasticsearch diagnostic bundles without the files ever leaving the site.**
 
-**Version 0.14.3** · Findings based on the Elasticsearch 9.5 official docs · Python 3.8+ · No external dependencies
+**Version 0.15.0** · Version-aware checks for Elasticsearch 8.0 through 8.19 and 9.0 through 9.6 · Python 3.8+ · No external dependencies
 
 esdoctor analyzes bundles created by Elastic [support-diagnostics](https://github.com/elastic/support-diagnostics) **inside an air-gapped network** and produces a report of current issues, potential issues and configuration risks.
 
 It is built for environments where security policy does not allow diagnostic files to leave the site.
 It makes no network calls and uses only the Python standard library.
 
-> **Validation scope: verified on real bundles in api mode (ECH 9.4.4 and 9.5.3) and in local mode (self-managed 8.19.21, single node, including server logs and `syscalls/`). Remote mode and multi-node local mode bundles have not been verified on real bundles yet.**
+> **Validation scope: verified on real bundles in api mode (ECH 9.4.4, 9.5.3 and 9.6.0) and in local mode (self-managed 8.19.21, single node, including server logs and `syscalls/`). Remote mode and multi-node local mode bundles have not been verified on real bundles yet.**
+>
+> **9.6.0 validation**  The changes were checked against official documentation, v9.6.0 source and synthetic fixtures. One real ECH 9.6.0 API capture was also checked. See [evidence and on-site checks](COVERAGE.md#es96).
 >
 > **This is not an official Elastic tool and does not replace analysis by Elastic Support.** Findings rest on facts recorded in the bundle and on the published official docs. Every finding states whether its basis is an official threshold, a fact reported by Elasticsearch, or a threshold set by the tool.
 
@@ -41,17 +43,17 @@ It makes no network calls and uses only the Python standard library.
 
 - **Built for air-gapped networks**: no external communication, CDN, fonts or package installs. Copy the repository in and run it
 - **No dependencies**: Python 3.8 or later, standard library only
-- **133 rules**: 122 for a single bundle and 11 for comparing two bundles
+- **137 rules**: 126 for a single bundle and 11 for comparing two bundles
 - **Bottleneck summary**: five questions at the top of the report (is ingest keeping up, is search slow, is storage the limit, do restarts skew the numbers, capacity or concentration), each answered from symptoms first and then from the findings that explain them
 - **Storage cost**: rolled-over data kept on hot, replicas nobody searches, uneven disk use across tiers, and how many days of ingest the landing tier can still hold
 - **Action priority by root cause**: findings that come from the same cause (for example yellow status, unassigned shards, allocation explain and replicas above the node count) are grouped under one representative finding, and the rest are shown as related findings
 - **Evidence basis on every finding**: Official / Reported fact / Tool threshold / Computed
-- **Settings change analysis**: cluster, node and index settings that differ from the default are reported with the original default, dynamic or static, what the setting does, and the impact of raising or lowering it (knowledge base of 100 settings)
+- **Settings change analysis**: cluster, node and index settings that differ from the default are reported with the original default, dynamic or static, what the setting does, and the impact of raising or lowering it (knowledge base of 104 settings)
 - **Oversharding analysis**: shards that can be removed per index, excess data stream rollovers, and shard size distribution
 - **Tier awareness**: hot/warm/cold/frozen are separated, and only nodes with the same role are compared
 - **Comparison mode**: compares against an earlier bundle to decide whether a cumulative counter is still increasing, with a before/now table per node. With three or more bundles it also reports throughput per interval (peak and off-peak) for sizing
 - **Large bundle handling**: files of several hundred MB (cluster_state, mapping) are parsed only where needed or summarized per index, which keeps memory bounded
-- **Stated bundle coverage**: 63 of the 104 files in a diagnostic bundle are used for findings. For the other 41, [COVERAGE.md](COVERAGE.md) ([한국어](COVERAGE.ko.md)) gives the reason: duplicate, empty when the feature is unused, or not a basis for findings
+- **Historical bundle coverage**: 63 of the 104 files in the 9.4.4 and 9.5.3 reference bundles are used for findings. For the other 41, [COVERAGE.md](COVERAGE.md) ([한국어](COVERAGE.ko.md)) gives the reason: duplicate, empty when the feature is unused, or not a basis for findings
 - **Not collected vs tool error**: a finding is skipped when its input file is missing, and the report is still generated when a single rule fails
 - **Transparent specification**: [RULES.md](RULES.md) ([한국어](RULES.ko.md)) lists every condition and threshold, extracted from the code
 - **Single-file HTML report**: inline CSS and JS only, so it opens offline in any browser
@@ -179,15 +181,18 @@ Logs show when an event happened, so collect in `local` or `remote` mode when yo
 
 | Item | Value |
 | --- | --- |
-| Elasticsearch version used as the baseline | **9.5** |
-| Date checked against the official docs | 2026-10 |
-| Verified on real bundles | 9.4.4 (ECH, 3 nodes, single tier) and 9.5.3 (ECH, 14 nodes, hot/warm/cold/frozen), both in api mode |
-| Verified collection modes | **api** (the two bundles above) and **local** (self-managed ES 8.19.21 single node on Rocky Linux 9, collected with diagnostics 9.4.1). **Remote and multi-node local are not verified** |
+| Elasticsearch version used as the baseline | **9.6** |
+| Date checked against the official docs | 2026-12 |
+| Verified on real bundles | 9.4.4 (ECH, 3 nodes, single tier) and 9.5.3 (ECH, 14 nodes, hot/warm/cold/frozen) and 9.6.0 (ECH), both in api mode |
+| Verified collection modes | **api** (the bundles above) and **local** (self-managed ES 8.19.21 single node on Rocky Linux 9, collected with diagnostics 9.4.1). **Remote and multi-node local are not verified** |
 | Large bundle check | 9.5.3 bundle (2,494 indices, cluster\_state 190MB, mapping 178MB): analysis in 7 seconds, peak memory about 0.9GB |
-| Minimum supported version | 8.0 (earlier versions work only for the APIs that exist in that version) |
+| Minimum supported version | 8.0 (limited observations for earlier versions) |
 
-The baseline is fixed in `esdoctor/__init__.py` and printed at the top of every report.
-If the analyzed version is newer than the baseline, `VER-001` (Info) is shown.
+**9.6 is the documentation ceiling.** Check the version sources and node counts in the report. The analyzer reconciles `version.json`, the product version in the manifest and individual node versions. It ignores the collector version.
+
+- Findings link to the [matching minor archive for 8.x](https://www.elastic.co/guide/en/elasticsearch/reference/8.19/index.html) or [cumulative documentation for 9.x](https://www.elastic.co/docs/get-started/versioning-availability). No network access occurs during analysis.
+- Mixed, incomplete, unsupported, prerelease and Serverless evidence results in `VER-001`. Only selected observations and verifiable per-node queue differences remain. Action advice is withheld. Different or uncertain versions suppress new and resolved findings (`DIF-012`).
+- Existing indices use explicit settings and `index.version.created`. Unresolved default comparisons are counted separately. See [coverage and bundle acceptance checks](COVERAGE.md#versions).
 
 ### Findings that depend on the version
 
@@ -198,11 +203,16 @@ If the analyzed version is newer than the baseline, `VER-001` (Info) is shown.
 | 8.5 | DISK-\* | Disk watermarks use max\_headroom (low 200GB / high 150GB / flood 100GB) |
 | 8.8 | IDX-015 | `index.translog.flush_threshold_size` defaults to 10GB (512MB before) |
 | 8.14 | VEC-002 | dense\_vector defaults to int8\_hnsw when index\_options is not set |
+| 8.16 | SYS-001 | For mmap the recommended vm.max_map_count rises from 262144 to 1048576. The bootstrap minimum remains 262144. [Guide](https://www.elastic.co/docs/deploy-manage/deploy/cloud-on-k8s/virtual-memory) |
 | 8.16 | SET-001 | `cluster.routing.allocation.allow_rebalance` defaults to always (indices_all_active before, or with the balanced allocator) |
 | 9.1 | VEC-002 | float vectors with 384 or more dimensions default to bbq\_hnsw |
+| 9.0 | SET-004 | Default search queue grows from 1000 to 1000 times the calculated pool size. [Guide](https://www.elastic.co/docs/reference/elasticsearch/configuration-reference/thread-pool-settings) |
 | 9.0 | IDX-013 | logsdb applies automatically to new `logs-*-*` data streams. Data streams that existed before an upgrade from 8.x stay as they are |
 | 9.2 | VEC-003 | `index.mapping.exclude_source_vectors` applies by default |
+| 9.2 | SET-004 | Default write queue changes from 10000 to max(10000, 750 × allocated processors). [Guide](https://www.elastic.co/docs/reference/elasticsearch/configuration-reference/thread-pool-settings) |
+| 9.3 | MAP-006, SET-006 | The nested field limit depends on the index creation ID. Use 100 from 9050000, 50 before. Withhold the comparison when unresolved. [Guide](https://www.elastic.co/docs/reference/elasticsearch/index-settings/mapping-limit) |
 | 9.5 | SET-006, DISK-006, DISK-007, IDX-013, PERF-008, OPS-007 | Merge policy defaults change (segments_per_tier 8, floor_segment 16mb, max_merge_at_once 16); columnar and logsdb_columnar default to best_compression and synthetic _source; vectordb_document sets index.store.preload itself; monitoring plugin collection announced for removal in 10.0 |
+| 9.6 | ILM-003, ILM-010, ING-003, IDX-016, SNP-008, LOG-001, COST-004, OVS-002 | Lookup exclusions, minimum lifecycle, ingest limits, deprecated settings and the PEK message on 9.5.0 through 9.5.8 and 9.6.0. SET-006, DISK-006/007, IDX-013 and PERF-008 recognize vectordb_columnar. |
 
 ---
 
@@ -212,8 +222,8 @@ If the analyzed version is newer than the baseline, `VER-001` (Info) is shown.
 
 | Level | Meaning |
 | --- | --- |
-| Critical | An outage is happening now, or will be soon if left alone |
-| Warning | Performance, stability or recoverability is already degraded |
+| Critical | Check the impact and current state immediately |
+| Warning | Review a possible performance, stability or recovery risk |
 | Info | Context, or room to improve |
 | OK | Checked and no problem found (kept to show what was checked) |
 
@@ -221,16 +231,16 @@ If the analyzed version is newer than the baseline, `VER-001` (Info) is shown.
 
 | Basis | Meaning | Number of finding IDs |
 | --- | --- | --- |
-| Official | The threshold is stated in the official Elastic docs (for example heap ≤ 50% of RAM, shard size 10-50GB and 200 million documents, watermarks, setting defaults) | 57 |
-| Reported fact | State, error or setting reported by Elasticsearch, passed on as is, no threshold (for example red status, ILM error) | 56 |
-| Tool threshold | No official number exists, so the tool sets the threshold (for example load15 per CPU 1.0, average search latency 200ms) | 71 |
-| Computed | Increase, growth rate or linear extrapolation between two bundles | DIF-001 to DIF-013 |
+| Official | The threshold is stated in the official Elastic docs (for example heap ≤ 50% of RAM, shard size 10-50GB and 200 million documents, watermarks, setting defaults) | 56 |
+| Reported fact | State, error or setting reported by Elasticsearch, passed on as is, no threshold (for example red status, ILM error) | 60 |
+| Tool threshold | No official number exists, so the tool sets the threshold (for example load15 per CPU 1.0, average search latency 200ms) | 72 |
+| Computed | Increase, growth rate or linear extrapolation between two bundles | DIF-001 to DIF-014 |
 
 When you pass results to the customer, present "Official" and "Reported fact" as evidence and "Tool threshold" as a recommendation.
 
 ### Overall result
 
-Decided only by the number of Critical and Warning findings. Any Critical gives **Action needed**. 5 or more Warnings give **Review recommended**. 1-4 Warnings give **Good (room to improve)**. Otherwise the result is **Good**.
+Any Critical gives **Action needed**. Any Warning gives **Review recommended**. When neither occurs, skipped checks, errors, module restrictions or withheld 9.6 checks give **Limited assessment**. Otherwise the result is **Good**. JSON retains `fair` for 1-4 warnings and `review` for 5 or more, and adds `partial`.
 No weighted score is used. It would be an arbitrary formula with no official basis, and large clusters would easily score 0, which carries no information.
 
 ### Items that could not be checked
@@ -288,7 +298,7 @@ Settings judged by a dedicated rule (for example ARS, reported as CLU-014) are m
 | --- | --- |
 | OVS-001 | Index with 2 or more primaries whose average shard size is below the official lower bound of 10GB. Removable shards = (current - ceil(size/50GB)) × (1 + replicas) |
 | OVS-002 | Median shard size of data stream backing indices is below 1GB (excess rollover) |
-| OVS-003 | Distribution of user primary shard sizes (<1GB / 1-10GB / 10-50GB / 50GB+). If 80% or more are below 10GB, oversharding is general |
+| OVS-003 | Excludes lookup mode. Distribution of user primary shard sizes (<1GB / 1-10GB / 10-50GB / 50GB+). If 80% or more are below 10GB, oversharding is general |
 
 The current write index of a data stream is still filling, so it is excluded from size-based findings.
 
@@ -326,16 +336,20 @@ logsdb stores data efficiently, so it usually reaches 200M documents before 50GB
 
 ## Report layout
 
-The HTML report (single file) has this order. Markdown and console output contain the same content.
+**HTML overview.** Select a severity in the legend to filter findings. An area bar selects critical and warning findings in that area. Select a priority to clear filters and go to the finding and its official references. All charts work offline in the single HTML file.
 
-1. Header: cluster, version, deployment type, collection time and mode, tool version and baseline, overall result, severity counts
+Switch between disk, CPU and memory pressure. Each chart ranks up to five nodes with reported values. Select a node to see its full row. Storage outlook uses COST-004 when capacity inputs are available. The estimated days of headroom from one snapshot do not predict when an individual node will fill. Hidden OK findings remain in distribution totals.
+
+The following sections appear in HTML. Markdown and console reports retain the written evidence.
+
+1. Header and analysis scope (completed, skipped, errors and validation limits), cluster, version, deployment type, collection time and mode, tool version and baseline, overall result, severity counts
 2. **Bottleneck summary**: five questions with a verdict, the symptoms and findings it rests on, and where to look next (see below)
 3. Action priority: list of Critical and Warning findings, each linking to its finding
 4. **Results by area**: status and counts for Availability / Capacity / Data structure / Performance / Data protection and operations / Security / Configuration
 5. Changes since the earlier bundle (when `--baseline` is given), with a before/now table per node
 6. Node status at a glance: bars for heap, CPU, load, disk and shard count
 7. Top indices by storage
-8. Filter: severity × category, and a text box that narrows findings and their evidence rows to an index, node or tier name
+8. Combine severity, category, evidence basis and text filters. Matching evidence rows expand automatically. Clear filters to restore all findings.
 9. Findings, in health check area order: Observed / Impact / Recommendation / Evidence table / Source file / Reference docs, with the evidence basis
 10. Explanation of evidence basis, and items that could not be checked (input not collected, tool error)
 
@@ -395,7 +409,7 @@ Limits: values shorter than 6 characters can overlap ordinary words, so they are
 
 | Document | Contents |
 | --- | --- |
-| [RULES.md](RULES.md) ([한국어](RULES.ko.md)) | Full specification of all 133 rules: conditions, thresholds (current value and source), required input, reference docs, settings knowledge base. **Generated from the code** |
+| [RULES.md](RULES.md) ([한국어](RULES.ko.md)) | Full specification of all 137 rules: conditions, thresholds (current value and source), required input, reference docs, settings knowledge base. **Generated from the code** |
 | [COVERAGE.md](COVERAGE.md) ([한국어](COVERAGE.ko.md)) | Which official doc items are covered, and why some items cannot be judged |
 | [CHANGELOG.md](CHANGELOG.md) ([한국어](CHANGELOG.ko.md)) | Change history: previous behavior → current behavior, and the reason |
 
@@ -454,20 +468,25 @@ When a string contains a literal `%` and a `%` format is applied to it, write `%
 ## Verification
 
 ```bash
+bash tests/run_all.sh                 # Synthetic and documentation checks
 bash tests/run_all.sh diagnostic.zip
 ```
 
+Results for checks requiring a real bundle are historical reference results. The 9.6.0 ECH API capture was checked separately.
+
 | Check | Content | Current result |
 | --- | --- | --- |
-| `tests/lint_format.py` | Static check of `%` format strings, including format errors in branches that never run | 1040 strings, 0 problems |
+| `tests/lint_format.py` | Static check of `%` format strings, including format errors in branches that never run | 1098 strings, 0 problems |
 | `tests/verify_logic.py` | Assertions on calculation logic: watermarks, GC logs, cross-check against the settings knowledge base, multi-tier, mounted indices and write block cases. Runs in Korean and English | 110 passed |
-| `tests/drive_branches.py` | Forces every finding branch to run with 63 scenarios and checks the severity too | 63 passed, 0 finding branches not run |
+| `tests/drive_branches.py` | Check expected findings and severities across 64 scenarios using a synthetic multi-node bundle | 64 passed, 0 failed |
 | `tests/fuzz_rules.py` | Mutations: missing fields, null, numbers as strings (`--harsh` uses arbitrary types) | 0 failures |
 | `tools/gen_rules_doc.py --check` | Consistency of thresholds and docstrings | 0 problems |
 | `tests/test_local_mode.py` | Local and remote mode handling (false positives from logs/, gz, double counting, syscalls/ branches, collection failure messages) on synthetic data. No external bundle needed | 0 failures |
 | `tests/test_logsdb.py` | Every branch of the document limit, logsdb and force merge findings (SHD-008, 013, 014, 015, IDX-013, ILM-007, 008, 009) on synthetic data, in both languages. No external bundle needed | 0 failures |
 | `tests/test_write_path.py` | Every branch of the write path and operations findings (PERF-012, OS-007, SHD-016, IDX-014, 015, CLU-017, MAP-004, DIF-013) on synthetic data, in both languages. No external bundle needed | 0 failures |
 | `tests/test_doc_audit.py` | Fixes from the official documentation audit: JVM-002 oops flag, CLU-007, DISK-006, DISK-007, IDX-013, CLU-015, SHD-010, MAP-006, max_headroom conditions, development mode, and context-dependent settings defaults, on synthetic data, in both languages. No external bundle needed | 0 failures |
+| `tests/test_versions.py` | 27 minors, mixed nodes, index creation IDs, links and masking | 9 passed |
+| `tests/test_es96.py` | 9.6 evidence, version boundaries, missing inputs and bilingual reports on synthetic data | 20 passed |
 | `tests/test_es95.py` | Version-dependent defaults: merge policy defaults by version, allow_rebalance from 8.16, the columnar, logsdb_columnar and vectordb_document index modes (DISK-006, DISK-007, IDX-013, PERF-008, SET-006), and the monitoring plugin deprecation (OPS-007), on synthetic data, in both languages. No external bundle needed | 0 failures |
 | `tests/test_audit_0143.py` | Fixes from the 0.14.3 logic audit: transient over persistent settings, failure store indices, API error bodies as missing, the comparison base, restart-aware deltas (DIF-005/006/007), DIF-013 gating, DIF-008 on used bytes and tier membership, DIF-009 minimum volume, DIF-012 with skipped rules, the time-based merge policy, gz log tails, OVS-001 shrink factors, MAP-004 on rolled-over indices, container detection (OS-001) and the fixes from the review on a real Elastic Cloud bundle (JVM memory pressure, io_ticks wrap, time-based segments and more), on synthetic data. No external bundle needed | 0 failures |
 | `tests/test_bottleneck_cost.py` | Bottleneck summary, recently restarted nodes left out of comparisons (HOT-001, 002, PERF-012, DIF-009), FRZ-002, PERF-013, ING-001, COST-001 to 006, bottleneck causes scoped to the symptom tiers, DIF-008 per tier, DIF-014 interval checks and SET-005 per tier on synthetic data, in both languages. No external bundle needed | 0 failures |
@@ -535,6 +554,7 @@ The limits below come from what a diagnostic bundle collects, not from the tool.
 │   ├── test_write_path.py      # write path and operations checks (synthetic data)
 │   ├── test_bottleneck_cost.py # bottleneck summary and storage cost checks (synthetic data)
 │   ├── test_doc_audit.py       # fixes from the official documentation audit (synthetic data)
+│   ├── test_es96.py            # 9.6 synthetic bundle checks
 │   ├── test_es95.py            # Elasticsearch 9.5 baseline checks (synthetic data)
 │   ├── test_audit_0143.py      # 0.14.3 logic audit checks (synthetic data)
 │   └── make_broken_bundle.py   # create a bundle with injected failures
