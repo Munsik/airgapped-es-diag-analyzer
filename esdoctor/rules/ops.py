@@ -530,23 +530,39 @@ def r_pipeline_limit(ctx):
 
 
 def r_routing_deprecation(ctx):
-    """Report settings stored on user indices. The cluster version does not reveal the index creation version."""
+    """List stored declarations. A template need not be active or win precedence."""
     key = "index.number_of_routing_shards"
-    rows = []
-    for name, body in items(ctx.index_settings):
-        if ctx.is_system_index(name) or ctx.is_searchable_snapshot(name):
-            continue
-        settings = dig(body, "settings")
+    indices, templates = [], []
+
+    def record(kind, name, settings):
         value = _flat_get(settings, key)
-        if re.fullmatch(r"[1-9][0-9]*", str(value)):
-            rows.append([name, value, _flat_get(settings, "index.version.created_string") or "-"])
-    if not rows:
+        if not isinstance(name, str) or not name or not re.fullmatch(r"[1-9][0-9]*", str(value)):
+            return
+        if kind == "index":
+            indices.append([kind, name, value, _flat_get(settings, "index.version.created_string") or "-"])
+        else:
+            templates.append([kind, name, value, "-"])
+
+    for name, body in items(ctx.index_settings):
+        if not ctx.is_system_index(name) and not ctx.is_searchable_snapshot(name):
+            record("index", name, dig(body, "settings"))
+    for kind, data in (("index_template", ctx.index_templates), ("component_template", ctx.component_templates)):
+        for entry in dicts(data.get(kind + "s")):
+            record(kind, entry.get("name"), dig(entry, kind, "template", "settings"))
+    for name, body in items(ctx.legacy_templates):
+        record("legacy_template", name, dig(body, "settings"))
+    if not indices and not templates:
         return []
+    # Keep at least one example from both scopes when space permits.
+    groups = [sorted(group, key=lambda row: row[:2]) for group in (templates, indices)]
+    rows = [group[i] for i in range(max(map(len, groups))) for group in groups if i < len(group)]
     return [Finding(
         "IDX-016", "settings", Severity.INFO, T("es96.idx.title"),
-        observed=T("es96.idx.obs") % len(rows), impact=T("es96.idx.impact"), recommend=T("es96.idx.check"),
-        evidence=table(["index", key, "index.version.created_string"], sorted(rows)[:ctx.t["top_n"]]),
-        refs=[D_DEPRECATED, D_ROUTING], source="settings.json")]
+        observed=T("es96.idx.obs") % (len(indices), len(templates)),
+        impact=T("es96.idx.impact"), recommend=T("es96.idx.check"),
+        evidence=table(["type", "name", key, "index.version.created_string"], rows[:ctx.t["top_n"]]),
+        refs=[D_DEPRECATED, D_ROUTING, ("Templates", "https://www.elastic.co/docs/manage-data/data-store/templates")],
+        source="settings.json / index_templates.json / component_templates.json / templates.json")]
 
 
 def r_s3_deprecation(ctx):

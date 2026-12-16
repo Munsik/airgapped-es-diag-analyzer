@@ -63,6 +63,80 @@ class Checks(unittest.TestCase):
         self.assertFalse(r.errors, r.errors)
         return r, {f.id: f for f in r.findings}
 
+    def test_routing_template_declarations(self):
+        setting = {"index.number_of_routing_shards": "16"}
+        for kind in ("index_template", "component_template"):
+            w(self.root, kind + "s.json", {kind + "s": [
+                {"name": kind, kind: {"template": {"settings": setting}}},
+                {"name": "metadata", kind: {"_meta": {"settings": setting}}}, None]})
+        w(self.root, "templates.json", {"old": {"settings": {"index": {"number_of_routing_shards": 8}}}})
+        _, fs = self.result(thresholds={"top_n": 2})
+        self.assertEqual([row[0] for row in fs["IDX-016"].evidence["rows"]], ["component_template", "index"])
+        (self.root / "settings.json").unlink()
+        _, fs = self.result()
+        self.assertEqual([row[0] for row in fs["IDX-016"].evidence["rows"]],
+                         ["component_template", "index_template", "legacy_template"])
+        w(self.root, "version.json", {"version": {"number": "9.5.3"}})
+        self.assertNotIn("IDX-016", self.result()[1])
+
+    def test_lookup_sizing_and_availability(self):
+        b = Bundle("9.6.0")
+        for i in range(60):
+            key = "join-%s" % i
+            b.index(key, 300, 1 if i else 0, mode="lookup")
+            b.settings[key]["settings"]["index"]["number_of_replicas"] = "0"
+        b.index("regular", 25 * GB, M)
+        b.write(self.root)
+        r, fs = self.result(thresholds={"empty_index_count_warn": 1})
+        self.assertNotIn("SHD-004", fs)
+        self.assertNotIn("SHD-011", fs)
+        self.assertIn("59", fs["OVS-003"].observed)
+        self.assertEqual(fs["IDX-001"].evidence["rows"][0][-1], "lookup")
+        self.assertIn("60", fs["IDX-001"].observed)
+
+    def test_hosted_advice(self):
+        manifest = self.read("manifest.json")
+        manifest["runner"] = "ech"
+        w(self.root, "manifest.json", manifest)
+        stats = self.read("nodes_stats.json")
+        next(iter(stats["nodes"].values()))["os"] = {"swap": {"total_in_bytes": GB, "used_in_bytes": 512}}
+        w(self.root, "nodes_stats.json", stats)
+        policies = {"archive": {"policy": {"_meta": {"managed": True}, "phases": {"delete": {"min_age": "7d"}}},
+                                "in_use_by": {"data_streams": ["logs-test-default"]}}}
+        w(self.root, "commercial/ilm_policies.json", policies)
+        r, fs = self.result()
+        self.assertEqual(fs["OS-002"].severity, Severity.INFO)
+        self.assertIn(T("ech.swap"), fs["OS-002"].recommend)
+        self.assertEqual(fs["ILM-004"].severity, Severity.INFO)
+        policies["archive"]["policy"]["_meta"]["managed"] = False
+        w(self.root, "commercial/ilm_policies.json", policies)
+        manifest["runner"] = "local"
+        w(self.root, "manifest.json", manifest)
+        _, fs = self.result()
+        self.assertEqual(fs["ILM-004"].severity, Severity.WARNING)
+        self.assertEqual(fs["OS-002"].severity, Severity.WARNING)
+
+    def test_monitoring_retention(self):
+        b = Bundle("9.6.0")
+        stream = "elastic-cloud-logs-test"
+        key = ".ds-" + stream + "-000001"
+        pol = "elastic-cloud-logs"
+        b.index(key, 3 * GB, M, policy=pol)
+        b.stream(stream, [key], policy=pol)
+        b.settings[key]["settings"]["index"]["creation_date"] = "1789862400000"
+        b.explain[key] = {"managed": True, "policy": pol}
+        b.policies[pol] = {"policy": {"phases": {"hot": {"actions": {}}}}}
+        b.write(self.root)
+        manifest = self.read("manifest.json")
+        manifest.update(runner="ech", collectionDate="2026-09-25T00:00:00Z")
+        w(self.root, "manifest.json", manifest)
+        f = self.result()[1]["COST-004"]
+        self.assertIn(T("ech.retention"), f.observed)
+        self.assertEqual(f.evidence["rows"][0][2], "100.0%")
+        b.policies[pol]["policy"]["phases"]["delete"] = {"min_age": "20d"}
+        w(self.root, "commercial/ilm_policies.json", b.policies)
+        self.assertNotIn(T("ech.retention"), self.result()[1]["COST-004"].observed)
+
     def test_lifecycle_and_vector(self):
         r, fs = self.result()
         self.assertEqual(fs["ILM-010"].severity, Severity.INFO)
@@ -128,7 +202,7 @@ class Checks(unittest.TestCase):
         r, fs = self.result()
         self.assertEqual(len(fs["SNP-008"].evidence["rows"]), 2)
         self.assertNotIn("DO_NOT_COPY", str(r.to_dict()))
-        self.assertEqual(fs["IDX-016"].evidence["rows"], [["catalog", "4", "-"]])
+        self.assertEqual(fs["IDX-016"].evidence["rows"], [["index", "catalog", "4", "-"]])
         self.assertEqual(fs["LOG-001"].severity, Severity.WARNING)
         self.assertTrue(fs["LOG-001"].refs)
         w(self.root, "logs/server.log", "")

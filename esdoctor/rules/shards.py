@@ -124,10 +124,10 @@ def r_shard_size(ctx):
 
 def r_small_shards(ctx):
     """Warning if user-index primaries with store < small_shard_mb number at least small_shard_count_warn, and small primaries make up at least small_shard_ratio_warn of all primaries. System indices do not count toward the shard-count condition because users cannot tune them.
-    Current write indices (data streams, failure stores, rollover aliases) are small because they are still being filled, so they are
+    Lookup primaries are excluded from the sizing test. Current write indices (data streams, failure stores, rollover aliases) are small because they are still being filled, so they are
     not counted as small. Unassigned primaries (no store size) are skipped. The evidence groups the small user primaries by data stream
     (or by index outside data streams), with how many are searchable snapshot mounts, which cannot be shrunk or force-merged."""
-    small, total, user_small = 0, 0, 0
+    small, total, user_small, lookup = 0, 0, 0, 0
     rows = []
     groups = collections.OrderedDict()  # data stream or index -> [small primaries, bytes, mounted, indices]
     writing = ctx.explicit_write_targets()
@@ -144,6 +144,9 @@ def r_small_shards(ctx):
         if b < ctx.t["small_shard_mb"] * 1024 * 1024:
             small += 1
             if not ctx.is_system_index(idx):
+                if ctx.index_mode(idx) == "lookup":
+                    lookup += 1
+                    continue
                 user_small += 1
                 ds = ctx.stream_of(idx)
                 g = groups.setdefault((ds or {}).get("name") or idx, [0, 0, 0, set()])
@@ -156,7 +159,8 @@ def r_small_shards(ctx):
     ratio = small / float(total)
     # System indices (.kibana, .internal.alerts, etc.) cannot be tuned by the user,
     # so the action-needed decision is based on user indices only.
-    if user_small < ctx.t["small_shard_count_warn"] or ratio < ctx.t["small_shard_ratio_warn"]:
+    screened = (small - lookup) / float(total - lookup) if total > lookup else 0
+    if user_small < ctx.t["small_shard_count_warn"] or screened < ctx.t["small_shard_ratio_warn"]:
         return []
     # Where the small primaries come from: a data stream (finished backing indices) or a standalone index
     for name, (cnt, byt, mounted, idxs) in groups.items():
@@ -165,7 +169,8 @@ def r_small_shards(ctx):
     return [Finding(
         "SHD-004", CAT, Severity.WARNING, T("rules.shards.r_small_shards.01"),
         observed=T("rules.shards.r_small_shards.02")
-                 % (total, small, ratio * 100, ctx.t["small_shard_mb"], user_small),
+                 % (total, small, ratio * 100, ctx.t["small_shard_mb"], user_small)
+                 + (T("ech.small") % lookup if lookup else ""),
         impact=T("rules.shards.r_small_shards.03"),
         recommend=T("rules.shards.r_small_shards.04"),
         evidence=table([T("rules.shards.r_small_shards.08"), T("rules.shards.r_small_shards.05"), T("rules.shards.r_small_shards.09"),
@@ -178,7 +183,7 @@ def r_replica_zero(ctx):
     """User indices with number_of_replicas=0, no auto_expand_replicas (or 0-0), and not a searchable snapshot index → Warning.
 
     With a single data node a replica cannot be allocated anywhere, so 0 replicas is the only green setting: Info there."""
-    rows = []
+    rows, lookup, nonempty = [], 0, 0
     for name in ctx.indices_stats.keys():
         if ctx.is_system_index(name):
             continue
@@ -187,17 +192,20 @@ def r_replica_zero(ctx):
         if _is_snapshot_backed(ctx, name):
             continue        # The snapshot is the source of truth, so replica 0 is normal
         if str(rep) == "0" and (not auto or str(auto).lower() in ("false", "0-0")):
+            mode = ctx.index_mode(name)
+            lookup += int(mode == "lookup")
+            nonempty += int(num(ctx.indices_stats, name, "primaries", "docs", "count") > 0)
             rows.append([name, fmt_bytes(_primary_store(ctx, name)),
-                         fmt_num(dig(ctx.indices_stats, name, "primaries", "docs", "count"))])
+                         fmt_num(dig(ctx.indices_stats, name, "primaries", "docs", "count")), mode])
     if not rows:
         return []
     rows.sort(key=lambda r: -(parse_bytes(r[1]) or 0))
     return [Finding(
         "IDX-001", CAT, Severity.INFO if len(ctx.data_nodes) == 1 else Severity.WARNING, T("rules.shards.r_replica_zero.01"),
-        observed=T("rules.shards.r_replica_zero.02") % len(rows),
+        observed=T("rules.shards.r_replica_zero.02") % len(rows) + T("ech.replica") % (lookup, nonempty),
         impact=T("rules.shards.r_replica_zero.03"),
         recommend=T("rules.shards.r_replica_zero.04"),
-        evidence=table(["index", T("rules.shards.r_replica_zero.05"), T("rules.shards.r_replica_zero.06")], rows[: ctx.t["top_n"]]),
+        evidence=table(["index", T("rules.shards.r_replica_zero.05"), T("rules.shards.r_replica_zero.06"), "index.mode"], rows[: ctx.t["top_n"]]),
         source="settings.json / indices_stats.json")]
 
 

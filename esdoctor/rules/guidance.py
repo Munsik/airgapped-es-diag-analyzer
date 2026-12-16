@@ -582,12 +582,12 @@ def r_mapping_heap_overhead(ctx):
 
 
 def r_empty_indices(ctx):
-    """Number of user indices with docs.count=0 >= empty_index_count_warn → Warning.
+    """Number of non-lookup user indices with docs.count=0 >= empty_index_count_warn → Warning.
 
     Current write targets (data stream write index, alias write index) are excluded, because they may be empty right after a rollover.
     Searchable snapshot mounts are excluded too: they take no writes and are removed by ILM.
     """
-    rows = []
+    rows, lookup = [], 0
     targets = ctx.write_targets()
     for name, st in ctx.indices_stats.items():
         if ctx.is_system_index(name) or name in targets:
@@ -596,6 +596,9 @@ def r_empty_indices(ctx):
         if docs == 0:
             if ctx.is_searchable_snapshot(name):
                 continue        # mounts take no writes and age out with ILM: nothing to delete by hand
+            if ctx.index_mode(name) == "lookup":
+                lookup += 1
+                continue
             shards = ctx.shard_count(name)
             rows.append([name, shards, fmt_bytes(dig(st, "total", "store", "size_in_bytes"))])
     if len(rows) < ctx.t["empty_index_count_warn"]:
@@ -603,7 +606,8 @@ def r_empty_indices(ctx):
     total_shards = sum(r[1] for r in rows)
     return [Finding(
         "SHD-011", SIZ, Severity.WARNING, T("rules.guidance.r_empty_indices.01"),
-        observed=T("rules.guidance.r_empty_indices.02") % (len(rows), total_shards),
+        observed=T("rules.guidance.r_empty_indices.02") % (len(rows), total_shards)
+                 + (T("ech.empty") % lookup if lookup else ""),
         impact=T("rules.guidance.r_empty_indices.03") if ctx.version_tuple >= (8, 5, 0)
         else T("rules.guidance.r_empty_indices.07"),
         recommend=T("rules.guidance.r_empty_indices.04"),
@@ -983,10 +987,10 @@ def _composed_templates(ctx):
     ES merges the components in composed_of order, then applies the index template body last, overriding them.
     """
     comps = {}
-    for c in (ctx.component_templates or {}).get("component_templates") or []:
+    for c in dicts(ctx.component_templates.get("component_templates")):
         comps[c.get("name")] = dig(c, "component_template", "template", default={}) or {}
     out = []
-    for it in (ctx.index_templates or {}).get("index_templates") or []:
+    for it in dicts(ctx.index_templates.get("index_templates")):
         body = it.get("index_template") or {}
         merged = {}
         for cname in strs(body.get("composed_of")):

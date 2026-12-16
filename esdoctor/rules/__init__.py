@@ -23,7 +23,7 @@ ES96_RULES = (ops.r_minimum_lifecycle, ops.r_pipeline_limit, ops.r_routing_depre
 REQUIRES = {
     "r_minimum_lifecycle": [["data_stream.json"]],
     "r_pipeline_limit": [["pipelines.json"]],
-    "r_routing_deprecation": [_SET],
+    "r_routing_deprecation": [_SET + ["index_templates.json", "component_templates.json", "templates.json"]],
     "r_s3_deprecation": [["repositories.json", "nodes.json"]],
     # cluster
     "r_cluster_status": [["cluster_health.json"]],

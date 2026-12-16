@@ -5,7 +5,7 @@ English · [한국어](COVERAGE.ko.md)
 > This table shows which rule covers each item in the Elastic documentation, or why the item cannot be evaluated.
 > For the exact conditions and thresholds of each rule, see [RULES.md](RULES.md). For the change history, see [CHANGELOG.md](CHANGELOG.md).
 > Reference version: Elasticsearch 9.6 documentation (checked 2026-12).
-> Validation scope: tested on real bundles in **api mode** (ECH 9.4.4 and 9.5.3) and **local mode** (self-managed 8.19.21, single node). Remote mode and multi-node local mode are not validated yet.
+> Validation scope: tested on real bundles in **api mode** (ECH 9.4.4, 9.5.3 and 9.6.0) and **local mode** (self-managed 8.19.21, single node). Remote mode and multi-node local mode are not validated yet.
 
 Each item in the Elastic documentation was checked one by one. Items that a diagnostics bundle can prove are implemented as rules.
 Items the bundle does not collect are listed as limits.
@@ -31,7 +31,13 @@ Status labels
 
 ## Elasticsearch 9.6.0 review and validation scope
 
-The review covers changes to the 9.5 baseline in the [breaking changes](https://www.elastic.co/docs/release-notes/elasticsearch/breaking-changes), [deprecations](https://www.elastic.co/docs/release-notes/elasticsearch/deprecations) and [known issues](https://www.elastic.co/docs/release-notes/elasticsearch/known-issues). No real 9.6.0 bundle was tested.
+The review covers changes to the 9.5 baseline in the [breaking changes](https://www.elastic.co/docs/release-notes/elasticsearch/breaking-changes), [deprecations](https://www.elastic.co/docs/release-notes/elasticsearch/deprecations) and [known issues](https://www.elastic.co/docs/release-notes/elasticsearch/known-issues). Korean and English reports and key findings were checked against one real ECH 9.6.0 API capture.
+
+**Real-capture scope for 9.6.0.** Checked node versions, health indicators, watermarks, index modes, ILM ownership and snapshot history. The API capture cannot establish server log contents, host configuration or interval growth.
+
+- Separate [lookup mode](https://www.elastic.co/docs/reference/elasticsearch/index-settings/index-modules) from general sizing and cleanup. Include it in replica reviews.
+- Check actual ownership and the delete phase for [ECH monitoring retention](https://www.elastic.co/docs/deploy-manage/monitor/stack-monitoring/ece-ech-stack-monitoring). Confirm retention requirements and external deletion separately.
+- Classify OS-002 as Info on platform-managed hosts and ILM-004 as Info when all matches are marked managed. Both severities are tool judgments.
 
 | Topic | Evidence and limits | On-site check |
 | --- | --- | --- |
@@ -39,7 +45,7 @@ The review covers changes to the 9.5 baseline in the [breaking changes](https://
 | [Minimum lifecycle](https://www.elastic.co/docs/manage-data/lifecycle/data-stream/dlm-minimum-lifecycle) | ILM-010 requires positive evidence for the next generation. Rollover and tail merging do not imply deletion, even with global retention. COST-004 ignores inactive ILM policies. | Check `GET <name>/_lifecycle/explain`, `index.lifecycle.prefer_ilm` and external deletion jobs. |
 | [Ingest limits](https://www.elastic.co/docs/reference/elasticsearch/configuration-reference/ingest-settings) | ING-003 concerns creation only. A count at or above the default of 10,000 with no measured limit gives Info. | Compare `GET _ingest/pipeline` with cluster settings. Defaults are 1mb per pipeline and 25mb total. JSON file size cannot establish request or serialized sizes. |
 | [Vector mode](https://www.elastic.co/docs/reference/elasticsearch/mapping-reference/dense-vector) | Recognize vectordb_columnar codec, synthetic _source and automatic preload. Query cache stays enabled by default. | See [IndexMode](https://github.com/elastic/elasticsearch/blob/v9.6.0/server/src/main/java/org/elasticsearch/index/IndexMode.java) and [IndexModule](https://github.com/elastic/elasticsearch/blob/v9.6.0/server/src/main/java/org/elasticsearch/index/IndexModule.java#L137-L154). Client handling of dense_vector fields formats is outside this bundle. |
-| [Routing](https://www.elastic.co/docs/reference/elasticsearch/index-settings/index-modules) and S3 | IDX-016 and SNP-008 report recorded settings only. number_of_routing_shards does not affect document routing on indices created in 9.4.0 or later. | Review creation versions, templates, Upgrade Assistant and [S3 client settings](https://github.com/elastic/elasticsearch/blob/v9.6.0/modules/repository-s3/src/main/java/org/elasticsearch/repositories/s3/S3ClientSettings.java). Remote connections cannot establish CCS chaining. |
+| [Routing](https://www.elastic.co/docs/reference/elasticsearch/index-settings/index-modules) and S3 | IDX-016 separates stored settings on indices from declarations in [templates](https://www.elastic.co/docs/manage-data/data-store/templates) (index, component and legacy). It does not infer effective settings from templates. SNP-008 reports recorded S3 options only. number_of_routing_shards does not affect document routing on indices created in 9.4.0 or later. | Review creation versions, templates, Upgrade Assistant and [S3 client settings](https://github.com/elastic/elasticsearch/blob/v9.6.0/modules/repository-s3/src/main/java/org/elasticsearch/repositories/s3/S3ClientSettings.java). Remote connections cannot establish CCS chaining. |
 | Cluster state encryption on 9.5.0 through 9.5.8 and 9.6.0 | LOG-001 requires `cannot wrap PEK for disk` in the scanned log window. It cannot establish an ongoing outage or key loss. | Follow the recovery guide in known issues. Check each node locally without collecting or sharing passwords. |
 
 **Validation before customer use**

@@ -22,6 +22,11 @@ def _register(slug, path, title, ids):
 
 
 _register("-", "release-notes/elasticsearch/known-issues", "Elasticsearch known issues", "")
+_register("-", "deploy-manage/monitor/stack-monitoring/ece-ech-stack-monitoring",
+          "Monitoring and retention on ECH and ECE", "COST-004 OPS-007")
+_register("-", "troubleshoot/monitoring/performance", "Cloud performance metrics", "OS-003")
+_register("-", "deploy-manage/deploy/elastic-cloud/edit-stack-settings",
+          "Edit Elastic Stack settings", "OS-002 CLU-011")
 _register("cluster-health", "@cluster-health", "Get the cluster health status",
           "CLU-001 DIF-001")
 _register("cluster-allocation-explain", "@cluster-allocation-explain", "Explain the shard allocations",
@@ -45,7 +50,7 @@ _register("dangling-indices-list", "@dangling-indices-list-dangling-indices", "G
 _register("tasks", "@tasks-list", "Get all tasks",
           "CLU-017")
 _register("modules-cluster", "$alloc", "Cluster-level shard allocation and routing settings",
-          "CLU-018 CLU-019 DISK-001 DISK-002 DISK-003 DISK-004 DISK-005 HOT-003 HOT-004 SHD-006")
+          "COST-004 CLU-018 CLU-019 DISK-001 DISK-002 DISK-003 DISK-004 DISK-005 HOT-003 HOT-004 SHD-006")
 _register("recovery", "$recovery", "Index recovery settings",
           "CLU-020 REC-001")
 _register("delayed-allocation", "$delayed", "Delaying allocation when a node leaves",
@@ -77,7 +82,7 @@ _register("allocation-total-shards", "$total_shards", "Total shards per node",
 _register("cat-shards", "@cat-shards", "Get shard information",
           "SHD-016")
 _register("index-modules", "$index", "General index settings",
-          "IDX-001 IDX-002 IDX-007 GEN-001 COST-002 DISK-006")
+          "IDX-001 IDX-002 IDX-007 GEN-001 COST-002 DISK-006 SHD-004 SHD-011 OVS-003")
 _register("indices-stats", "@indices-stats", "Get index statistics",
           "IDX-003 IDX-004 IDX-005 IDX-006 IDX-014 PERF-001 PERF-002 PERF-003 PERF-007 PERF-011 DIF-010 DIF-011")
 _register("index-modules-blocks", "$blocks", "Index blocks",
@@ -175,7 +180,7 @@ _register("settings", "$stack", "Elastic Stack settings",
 _register("query-cache", "$qcache", "Node query cache settings",
           "")
 _register("index-management-settings", "$idxmgmt", "Index management settings",
-          "")
+          "CLU-011")
 _register("search-shard-routing", "$ars", "Search shard routing",
           "")
 _register("query-dsl", "$querydsl", "Query DSL reference",

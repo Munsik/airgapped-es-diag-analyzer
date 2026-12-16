@@ -179,7 +179,7 @@ def _busy(ctx, name):
 
 
 def r_os(ctx):
-    """load15 / available_processors >= load_per_cpu_crit → Critical, >= warn → Warning (OS-001, nodes in both ranges are listed). A container node (Elastic Cloud / ECE / ECK, or a cgroup CPU quota or memory limit) with cpu% below load_host_cpu_pct_max is not rated: inside a container the load average can be the host's, so it is listed as Info. On Linux the load average also counts processes waiting on disk, so high load with low CPU often points to storage. swap_total > 0 and mlockall is not true → Warning (OS-002). cgroup throttled / elapsed_periods >= cgroup_throttle_ratio_crit with cpu% >= load_host_cpu_pct_max at collection → Critical, otherwise >= warn → Warning (OS-003; the counters are cumulative since the container started). open_fd / max_fd >= fd_used_pct_warn → Warning (OS-004). mlockall=false and no swap → Info (OS-005). uptime < uptime_short_hours → Warning (OS-006). restart_share_warn or more of the nodes restarted within uptime_short_hours → Warning (OS-007): cumulative counters (GC, rejections, cache, latency averages) then cover only a short window."""
+    """load15 / available_processors >= load_per_cpu_crit → Critical, >= warn → Warning (OS-001, nodes in both ranges are listed). A container node (Elastic Cloud / ECE / ECK, or a cgroup CPU quota or memory limit) with cpu% below load_host_cpu_pct_max is not rated: inside a container the load average can be the host's, so it is listed as Info. On Linux the load average also counts processes waiting on disk, so high load with low CPU often points to storage. swap_total > 0 and mlockall is not true → Warning, Info on managed ECH/ECE hosts (OS-002). cgroup throttled / elapsed_periods >= cgroup_throttle_ratio_crit with cpu% >= load_host_cpu_pct_max at collection → Critical, otherwise >= warn → Warning (OS-003; the counters are cumulative since the container started). open_fd / max_fd >= fd_used_pct_warn → Warning (OS-004). mlockall=false and no swap → Info (OS-005). uptime < uptime_short_hours → Warning (OS-006). restart_share_warn or more of the nodes restarted within uptime_short_hours → Warning (OS-007): cumulative counters (GC, rejections, cache, latency averages) then cover only a short window."""
     out = []
     rows, load_warn, load_crit, swap_on, throttle, load_host = [], [], [], [], [], []
     swap_used = []
@@ -240,11 +240,11 @@ def r_os(ctx):
         out[-1].observed += T("rules.nodes.r_os.41") % ", ".join(load_host)
     if swap_on:
         out.append(Finding(
-            "OS-002", CAT, Severity.WARNING, T("rules.nodes.r_os.10"),
+            "OS-002", CAT, Severity.INFO if ctx.platform_managed else Severity.WARNING, T("rules.nodes.r_os.10"),
             observed=T("rules.nodes.r_os.11") % ", ".join(swap_on)
                      + (T("rules.nodes.r_os.12") % ", ".join(swap_used) if swap_used else ""),
             impact=T("rules.nodes.r_os.13"),
-            recommend=T("rules.nodes.r_os.14"),
+            recommend=T("ech.swap") if ctx.platform_managed else T("rules.nodes.r_os.14"),
             evidence=ev, affected=swap_on, source="nodes_stats.json"))
     if throttle:
         out.append(Finding(

@@ -203,7 +203,7 @@ def _policy_candidate(ctx, name, policy):
 def r_ilm_policies(ctx):
     """Rollover and delete configuration of the ILM policies used by user indices.
 
-    No size condition in the rollover or no rollover for an ILM stream → Warning (ILM-004).
+    No size condition in the rollover or no rollover for an ILM stream → Warning, Info if all matches are marked managed (ILM-004).
     max_primary_shard_size above the configured threshold → Warning (ILM-005).
     No delete phase → Info (ILM-006). External rollover or deletion cannot be inferred.
     max_primary_shard_docs above 200,000,000 → Info (ILM-007): from 8.8 rollover always runs at 200M documents per shard, so a higher
@@ -212,6 +212,7 @@ def r_ilm_policies(ctx):
     implicit = ctx.version_tuple >= (8, 8, 0)
     no_size, too_big, no_delete, docs_noop = [], [], [], []
     no_rollover = False
+    managed_gaps = 0
     non_ilm = {ds.get("name") for ds in dicts(ctx.data_streams)
                if isinstance(ds.get("name"), str)
                and ds.get("next_generation_managed_by") in ("Data stream lifecycle", "Unmanaged")}
@@ -232,9 +233,11 @@ def r_ilm_policies(ctx):
         if not isinstance(ro, dict) and ds_users:
             no_size.append([label, T("rules.deep.r_ilm_policies.23"), len(users)])
             no_rollover = True
+            managed_gaps += int(managed)
         if isinstance(ro, dict):
             size = ro.get("max_primary_shard_size") or ro.get("max_size")
             if not size:
+                managed_gaps += int(managed)
                 no_size.append([label, ", ".join("%s=%s" % kv for kv in ro.items()), len(users)])
             else:
                 b = parse_bytes(ro.get("max_primary_shard_size"))
@@ -248,10 +251,11 @@ def r_ilm_policies(ctx):
     out = []
     if no_size:
         out.append(Finding(
-            "ILM-004", OPS, Severity.WARNING, T("rules.deep.r_ilm_policies.02"),
+            "ILM-004", OPS, Severity.INFO if managed_gaps == len(no_size) else Severity.WARNING, T("rules.deep.r_ilm_policies.02"),
             observed=T("rules.deep.r_ilm_policies.03") % len(no_size),
             impact=T("rules.deep.r_ilm_policies.04") + (T("rules.deep.r_ilm_policies.24") if no_rollover else ""),
-            recommend=T("rules.deep.r_ilm_policies.05") + (T("rules.deep.r_ilm_policies.25") if no_rollover else ""),
+            recommend=(T("ech.managed") if managed_gaps else "") + T("rules.deep.r_ilm_policies.05")
+                      + (T("rules.deep.r_ilm_policies.25") if no_rollover else ""),
             evidence=table([T("rules.deep.r_ilm_policies.06"), T("rules.deep.r_ilm_policies.07"), T("rules.deep.r_ilm_policies.08")], no_size[: ctx.t["top_n"]]),
             refs=[D_ILM, D_SHARDS], source="commercial/ilm_policies.json / commercial/data_stream.json / commercial/ilm_explain.json / settings.json"))
     if too_big:

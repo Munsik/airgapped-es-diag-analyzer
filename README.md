@@ -11,9 +11,9 @@ esdoctor analyzes bundles created by Elastic [support-diagnostics](https://githu
 It is built for environments where security policy does not allow diagnostic files to leave the site.
 It makes no network calls and uses only the Python standard library.
 
-> **Validation scope: verified on real bundles in api mode (ECH 9.4.4 and 9.5.3) and in local mode (self-managed 8.19.21, single node, including server logs and `syscalls/`). Remote mode and multi-node local mode bundles have not been verified on real bundles yet.**
+> **Validation scope: verified on real bundles in api mode (ECH 9.4.4, 9.5.3 and 9.6.0) and in local mode (self-managed 8.19.21, single node, including server logs and `syscalls/`). Remote mode and multi-node local mode bundles have not been verified on real bundles yet.**
 >
-> **9.6.0 validation**  The changes were checked against official documentation, v9.6.0 source and synthetic fixtures. No real 9.6.0 bundle was tested. See [evidence and on-site checks](COVERAGE.md#es96).
+> **9.6.0 validation**  The changes were checked against official documentation, v9.6.0 source and synthetic fixtures. One real ECH 9.6.0 API capture was also checked. See [evidence and on-site checks](COVERAGE.md#es96).
 >
 > **This is not an official Elastic tool and does not replace analysis by Elastic Support.** Findings rest on facts recorded in the bundle and on the published official docs. Every finding states whether its basis is an official threshold, a fact reported by Elasticsearch, or a threshold set by the tool.
 
@@ -183,8 +183,8 @@ Logs show when an event happened, so collect in `local` or `remote` mode when yo
 | --- | --- |
 | Elasticsearch version used as the baseline | **9.6** |
 | Date checked against the official docs | 2026-12 |
-| Verified on real bundles | 9.4.4 (ECH, 3 nodes, single tier) and 9.5.3 (ECH, 14 nodes, hot/warm/cold/frozen), both in api mode |
-| Verified collection modes | **api** (the two bundles above) and **local** (self-managed ES 8.19.21 single node on Rocky Linux 9, collected with diagnostics 9.4.1). **Remote and multi-node local are not verified** |
+| Verified on real bundles | 9.4.4 (ECH, 3 nodes, single tier) and 9.5.3 (ECH, 14 nodes, hot/warm/cold/frozen) and 9.6.0 (ECH), both in api mode |
+| Verified collection modes | **api** (the bundles above) and **local** (self-managed ES 8.19.21 single node on Rocky Linux 9, collected with diagnostics 9.4.1). **Remote and multi-node local are not verified** |
 | Large bundle check | 9.5.3 bundle (2,494 indices, cluster\_state 190MB, mapping 178MB): analysis in 7 seconds, peak memory about 0.9GB |
 | Minimum supported version | 8.0 (limited observations for earlier versions) |
 
@@ -231,9 +231,9 @@ Logs show when an event happened, so collect in `local` or `remote` mode when yo
 
 | Basis | Meaning | Number of finding IDs |
 | --- | --- | --- |
-| Official | The threshold is stated in the official Elastic docs (for example heap ≤ 50% of RAM, shard size 10-50GB and 200 million documents, watermarks, setting defaults) | 58 |
-| Reported fact | State, error or setting reported by Elasticsearch, passed on as is, no threshold (for example red status, ILM error) | 59 |
-| Tool threshold | No official number exists, so the tool sets the threshold (for example load15 per CPU 1.0, average search latency 200ms) | 71 |
+| Official | The threshold is stated in the official Elastic docs (for example heap ≤ 50% of RAM, shard size 10-50GB and 200 million documents, watermarks, setting defaults) | 56 |
+| Reported fact | State, error or setting reported by Elasticsearch, passed on as is, no threshold (for example red status, ILM error) | 60 |
+| Tool threshold | No official number exists, so the tool sets the threshold (for example load15 per CPU 1.0, average search latency 200ms) | 72 |
 | Computed | Increase, growth rate or linear extrapolation between two bundles | DIF-001 to DIF-014 |
 
 When you pass results to the customer, present "Official" and "Reported fact" as evidence and "Tool threshold" as a recommendation.
@@ -298,7 +298,7 @@ Settings judged by a dedicated rule (for example ARS, reported as CLU-014) are m
 | --- | --- |
 | OVS-001 | Index with 2 or more primaries whose average shard size is below the official lower bound of 10GB. Removable shards = (current - ceil(size/50GB)) × (1 + replicas) |
 | OVS-002 | Median shard size of data stream backing indices is below 1GB (excess rollover) |
-| OVS-003 | Distribution of user primary shard sizes (<1GB / 1-10GB / 10-50GB / 50GB+). If 80% or more are below 10GB, oversharding is general |
+| OVS-003 | Excludes lookup mode. Distribution of user primary shard sizes (<1GB / 1-10GB / 10-50GB / 50GB+). If 80% or more are below 10GB, oversharding is general |
 
 The current write index of a data stream is still filling, so it is excluded from size-based findings.
 
@@ -468,11 +468,11 @@ bash tests/run_all.sh                 # Synthetic and documentation checks
 bash tests/run_all.sh diagnostic.zip
 ```
 
-Results for checks requiring a real bundle are historical reference results. No real 9.6.0 bundle has been tested.
+Results for checks requiring a real bundle are historical reference results. The 9.6.0 ECH API capture was checked separately.
 
 | Check | Content | Current result |
 | --- | --- | --- |
-| `tests/lint_format.py` | Static check of `%` format strings, including format errors in branches that never run | 1075 strings, 0 problems |
+| `tests/lint_format.py` | Static check of `%` format strings, including format errors in branches that never run | 1084 strings, 0 problems |
 | `tests/verify_logic.py` | Assertions on calculation logic: watermarks, GC logs, cross-check against the settings knowledge base, multi-tier, mounted indices and write block cases. Runs in Korean and English | 110 passed |
 | `tests/drive_branches.py` | Check expected findings and severities across 64 scenarios using a synthetic multi-node bundle | 64 passed, 0 failed |
 | `tests/fuzz_rules.py` | Mutations: missing fields, null, numbers as strings (`--harsh` uses arbitrary types) | 0 failures |
@@ -482,7 +482,7 @@ Results for checks requiring a real bundle are historical reference results. No 
 | `tests/test_write_path.py` | Every branch of the write path and operations findings (PERF-012, OS-007, SHD-016, IDX-014, 015, CLU-017, MAP-004, DIF-013) on synthetic data, in both languages. No external bundle needed | 0 failures |
 | `tests/test_doc_audit.py` | Fixes from the official documentation audit: JVM-002 oops flag, CLU-007, DISK-006, DISK-007, IDX-013, CLU-015, SHD-010, MAP-006, max_headroom conditions, development mode, and context-dependent settings defaults, on synthetic data, in both languages. No external bundle needed | 0 failures |
 | `tests/test_versions.py` | 27 minors, mixed nodes, index creation IDs, links and masking | 9 passed |
-| `tests/test_es96.py` | 9.6 evidence, version boundaries, missing inputs and bilingual reports on synthetic data | 14 passed |
+| `tests/test_es96.py` | 9.6 evidence, version boundaries, missing inputs and bilingual reports on synthetic data | 20 passed |
 | `tests/test_es95.py` | Version-dependent defaults: merge policy defaults by version, allow_rebalance from 8.16, the columnar, logsdb_columnar and vectordb_document index modes (DISK-006, DISK-007, IDX-013, PERF-008, SET-006), and the monitoring plugin deprecation (OPS-007), on synthetic data, in both languages. No external bundle needed | 0 failures |
 | `tests/test_audit_0143.py` | Fixes from the 0.14.3 logic audit: transient over persistent settings, failure store indices, API error bodies as missing, the comparison base, restart-aware deltas (DIF-005/006/007), DIF-013 gating, DIF-008 on used bytes and tier membership, DIF-009 minimum volume, DIF-012 with skipped rules, the time-based merge policy, gz log tails, OVS-001 shrink factors, MAP-004 on rolled-over indices, container detection (OS-001) and the fixes from the review on a real Elastic Cloud bundle (JVM memory pressure, io_ticks wrap, time-based segments and more), on synthetic data. No external bundle needed | 0 failures |
 | `tests/test_bottleneck_cost.py` | Bottleneck summary, recently restarted nodes left out of comparisons (HOT-001, 002, PERF-012, DIF-009), FRZ-002, PERF-013, ING-001, COST-001 to 006, bottleneck causes scoped to the symptom tiers, DIF-008 per tier, DIF-014 interval checks and SET-005 per tier on synthetic data, in both languages. No external bundle needed | 0 failures |

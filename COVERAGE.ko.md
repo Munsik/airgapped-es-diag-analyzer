@@ -3,7 +3,7 @@
 > Elastic 공식 문서의 항목이 어떤 룰로 반영되었는지(또는 왜 판정할 수 없는지)를 정리한 표입니다.
 > 각 룰의 정확한 판정 조건·임계값은 [RULES.ko.md](RULES.ko.md), 변경 이력은 [CHANGELOG.ko.md](CHANGELOG.ko.md) 를 참조하십시오.
 > 기준 버전: Elasticsearch 9.6 공식 문서(2026-12 대조).
-> 검증 범위: **api 모드**(ECH 9.4.4·9.5.3)와 **local 모드**(self-managed 8.19.21 단일 노드) 실번들로 검증되었습니다. remote 모드와 다중 노드 local 모드는 아직 검증하지 않았습니다.
+> 검증 범위: **api 모드**(ECH 9.4.4·9.5.3·9.6.0)와 **local 모드**(self-managed 8.19.21 단일 노드) 실번들로 검증되었습니다. remote 모드와 다중 노드 local 모드는 아직 검증하지 않았습니다.
 
 Elastic 공식 문서의 항목을 하나씩 대조해, 진단 번들로 판정 가능한 것은 룰로 구현하고
 번들에 수집되지 않는 항목은 한계로 명시했습니다.
@@ -29,7 +29,13 @@ Elastic 공식 문서의 항목을 하나씩 대조해, 진단 번들로 판정 
 
 ## Elasticsearch 9.6.0 변경 사항과 검증 범위
 
-9.5 기준 규칙 중 [호환성 변경](https://www.elastic.co/docs/release-notes/elasticsearch/breaking-changes), [지원 중단 예정 항목](https://www.elastic.co/docs/release-notes/elasticsearch/deprecations), [알려진 문제](https://www.elastic.co/docs/release-notes/elasticsearch/known-issues)와 관련된 부분을 대조했습니다. 9.6.0 실번들은 미검증입니다. 아래 판정은 제한된 관측에 근거합니다.
+9.5 기준 규칙 중 [호환성 변경](https://www.elastic.co/docs/release-notes/elasticsearch/breaking-changes), [지원 중단 예정 항목](https://www.elastic.co/docs/release-notes/elasticsearch/deprecations), [알려진 문제](https://www.elastic.co/docs/release-notes/elasticsearch/known-issues)와 관련된 부분을 대조했습니다. ECH 9.6.0 API 실번들 1건의 한·영 출력과 주요 판정을 대조했습니다. 아래 판정은 제한된 관측에 근거합니다.
+
+**9.6.0 실번들 검증 범위** — 노드별 버전, Health API, 워터마크, 인덱스 모드, ILM 관리 주체 및 스냅샷 이력을 대조했습니다. 서버 로그, 호스트 설정, 구간별 증가 속도는 이 API 번들만으로 확정할 수 없습니다.
+
+- [Lookup 모드](https://www.elastic.co/docs/reference/elasticsearch/index-settings/index-modules)는 일반 크기·정리 대상에서 분리하고 복제본 점검에는 포함합니다.
+- [ECH 모니터링 보존](https://www.elastic.co/docs/deploy-manage/monitor/stack-monitoring/ece-ech-stack-monitoring)은 실제 ILM 정책과 delete 단계 유무를 확인합니다. 보존 기간과 외부 삭제 여부는 운영자가 검증합니다.
+- OS-002는 관리형 호스트에서 참고로 분류하고, ILM-004는 관리형으로 표시된 정책만 발견되면 참고로 표시합니다. 두 등급은 분석 도구의 판단입니다.
 
 | 항목 | 판정과 한계 | 현장 확인 |
 | --- | --- | --- |
@@ -37,7 +43,7 @@ Elastic 공식 문서의 항목을 하나씩 대조해, 진단 번들로 판정 
 | [TSDS 최소 수명 주기](https://www.elastic.co/docs/manage-data/lifecycle/data-stream/dlm-minimum-lifecycle) | ILM-010은 다음 세대의 최소 수명 주기가 확인될 때만 참고로 표시합니다. rollover와 tail merge는 수행하지만 전역 보관 기간에 따른 삭제는 없습니다. COST-004는 사용하지 않는 ILM의 삭제 시점을 반영하지 않습니다. | `GET <name>/_lifecycle/explain`과 `index.lifecycle.prefer_ilm`을 확인합니다. 외부 삭제 작업은 별도 확인이 필요합니다. |
 | [Ingest 한도](https://www.elastic.co/docs/reference/elasticsearch/configuration-reference/ingest-settings) | ING-003은 개수가 한도 이상일 때 신규 생성에 대한 영향만 알립니다. 설정을 확인할 수 없으면 문서 기본값 10,000개와의 비교는 참고입니다. | `GET _ingest/pipeline`과 클러스터 설정을 대조합니다. 개별 1mb, 전체 25mb는 기본값입니다. JSON 파일 크기는 요청 본문이나 직렬화 크기와 다릅니다. |
 | [벡터 인덱스](https://www.elastic.co/docs/reference/elasticsearch/mapping-reference/dense-vector) | vectordb_columnar의 기본 codec, synthetic _source와 자동 preload를 구분합니다. query cache는 기본 활성화입니다. | [IndexMode](https://github.com/elastic/elasticsearch/blob/v9.6.0/server/src/main/java/org/elasticsearch/index/IndexMode.java)와 [IndexModule](https://github.com/elastic/elasticsearch/blob/v9.6.0/server/src/main/java/org/elasticsearch/index/IndexModule.java#L137-L154)을 참고하세요. dense_vector의 fields 응답 형식은 이 번들에서 판정하지 않습니다. |
-| [라우팅 설정](https://www.elastic.co/docs/reference/elasticsearch/index-settings/index-modules)과 S3 | IDX-016과 SNP-008은 설정이 확인될 때만 참고로 표시합니다. 9.4.0 이상에서 생성된 인덱스는 number_of_routing_shards가 문서 라우팅에 영향을 주지 않습니다. | 생성 버전, 템플릿, Upgrade Assistant와 [S3 클라이언트](https://github.com/elastic/elasticsearch/blob/v9.6.0/modules/repository-s3/src/main/java/org/elasticsearch/repositories/s3/S3ClientSettings.java)를 확인합니다. 연결 정보만으로 CCS 체이닝은 판단하지 않습니다. |
+| [라우팅 설정](https://www.elastic.co/docs/reference/elasticsearch/index-settings/index-modules)과 S3 | IDX-016은 인덱스와 템플릿(인덱스·컴포넌트·레거시)의 명시값을 따로 집계합니다. [템플릿](https://www.elastic.co/docs/manage-data/data-store/templates)의 실제 적용 여부는 별도 확인합니다. SNP-008은 확인된 S3 옵션만 표시합니다. 9.4.0 이상에서 생성된 인덱스는 number_of_routing_shards가 문서 라우팅에 영향을 주지 않습니다. | 생성 버전, 템플릿, Upgrade Assistant와 [S3 클라이언트](https://github.com/elastic/elasticsearch/blob/v9.6.0/modules/repository-s3/src/main/java/org/elasticsearch/repositories/s3/S3ClientSettings.java)를 확인합니다. 연결 정보만으로 CCS 체이닝은 판단하지 않습니다. |
 | 9.5.0~9.5.8 및 9.6.0의 클러스터 상태 암호화 | LOG-001은 서버 로그 검사 범위에 `cannot wrap PEK for disk` 문구가 있을 때만 주의로 표시합니다. 현재 장애나 키 유실을 단정하지 않습니다. | 공식 알려진 문제의 복구 절차와 노드별 설정을 확인하세요. 비밀번호는 수집하거나 공유하지 마세요. |
 
 **고객 적용 전 검증 순서**

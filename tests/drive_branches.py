@@ -149,32 +149,26 @@ def _drop_watermark_settings(c):
 
 
 def _set_disk(b, used):
-    """Disk usage of the first non-frozen data nodes, in the same tier as far as the bundle allows.
+    """Simulate one hot tier regardless of the original mix of dedicated roles.
 
     Disks are set to 100GB so that max_headroom (200GB/150GB/100GB on 8.5+) does not hide the percentage
     watermarks on bundles with large disks, and custom watermark settings are removed so the defaults apply.
-    Frozen-only nodes use the frozen flood stage only, so they are skipped.
+    Set roles in both files so every simulated usage value contributes to the same-tier spread.
     """
     b.clone_nodes(len(used))
     b.edit("cluster_settings.json", _drop_watermark_settings, default={"persistent": {}, "transient": {}})
-    ni = b.get("nodes.json")["nodes"]
 
-    def is_target(n):
-        roles = n.get("roles") or []
-        return any(r.startswith("data") for r in roles) and roles != ["data_frozen"]
-    order = [i for i, nid in enumerate(ni) if is_target(ni[nid])]
-    if len(order) < len(used):
-        order += [i for i in range(len(ni)) if i not in order]
-    slot = dict((idx, k) for k, idx in enumerate(order[: len(used)]))
+    def hot(i, node):
+        node["roles"] = ["data_hot", "data_content"]
 
     def f(i, s):
-        if i in slot:
-            t = 100 * GB
-            u = used[slot[i]]
-            s["fs"]["total"]["total_in_bytes"] = t
-            s["fs"]["total"]["available_in_bytes"] = int(t * (1 - u))
-            s["fs"]["total"]["free_in_bytes"] = int(t * (1 - u))
-    b.each_node(fn_stats=f)
+        hot(i, s)
+        t = 100 * GB
+        u = used[i]
+        s["fs"]["total"]["total_in_bytes"] = t
+        s["fs"]["total"]["available_in_bytes"] = int(t * (1 - u))
+        s["fs"]["total"]["free_in_bytes"] = int(t * (1 - u))
+    b.each_node(fn_info=hot, fn_stats=f, only=range(len(used)))
 
 
 def _drop_awareness(settings):
@@ -344,7 +338,7 @@ SCENARIOS = [
             s["breakers"]["request"].update(limit_size_in_bytes=1000, estimated_size_in_bytes=950, tripped=0))),
         b.put("fielddata.json", [{"node": "n1", "field": "message", "size": "200mb"}])),
      ["JVM-001!WARNING", "JVM-003!WARNING", "JVM-005!WARNING", "OS-006!WARNING", "BRK-002!WARNING", "FD-002!INFO"]),
-    # A 1.6TB disk has an effective low of 87.65% and high of 90.74% because of max_headroom. Use 89%: above low, below high.
+    # Simulate three hot nodes: above flood, between low and high, and well below low.
     ("disk flood/low/spread", lambda b: _set_disk(b, [0.96, 0.89, 0.30]), ["DISK-001!CRITICAL", "DISK-003!WARNING", "DISK-005!WARNING"]),
     ("disk near low", lambda b: _set_disk(b, [0.79, 0.78, 0.77]), ["DISK-004!WARNING"]),
     ("uneven heap in the same tier", lambda b: b.each_node(

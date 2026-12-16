@@ -395,15 +395,28 @@ def r_ingest_headroom(ctx):
     stays = sum(p for p, d in parts if d is None or d > oldest)
     stay_share = stays / window_bytes
     warn = days is not None and days <= ctx.t["disk_projection_days_warn"] and stay_share > 0.5
-    top = [[k, fmt_bytes(v / (span / DAY_MS)) + "/d"] for k, v in contrib.most_common(10)]
+    top = [[k, fmt_bytes(v / (span / DAY_MS)) + "/d", "%.1f%%" % (100 * v / window_bytes)]
+           for k, v in contrib.most_common(10)]
+    # Require both a stream and actual ILM ownership, not a name match alone.
+    cloud = set()
+    if ctx.deployment == "ECH":
+        phases = _phases(ctx, "elastic-cloud-logs")
+        if phases and "delete" not in phases:
+            for name in created:
+                ds = ctx.stream_of(name) or {}
+                stream = ds.get("name")
+                if (isinstance(stream, str) and stream.startswith("elastic-cloud-logs-")
+                        and stream in contrib and ctx.ilm_policy_of(name) == "elastic-cloud-logs"):
+                    cloud.add(stream)
+    extra = T("ech.retention") if cloud else ""
     return [Finding(
         "COST-004", CAT, Severity.WARNING if warn else Severity.INFO, T("rules.cost.r_ingest_headroom.01"),
         observed=T("rules.cost.r_ingest_headroom.02") % (
             fmt_bytes(daily), span / DAY_MS, ", ".join(sorted(landing)), nodes, fmt_bytes(head),
-            days if days is not None else 0, stay_share * 100),
+            days if days is not None else 0, stay_share * 100) + extra,
         impact=T("rules.cost.r_ingest_headroom.03"),
-        recommend=T("rules.cost.r_ingest_headroom.04"),
-        evidence=table([T("rules.cost.r_ingest_headroom.05"), T("rules.cost.r_ingest_headroom.06")], top),
+        recommend=(T("ech.retain") if cloud else "") + T("rules.cost.r_ingest_headroom.04"),
+        evidence=table([T("rules.cost.r_ingest_headroom.05"), T("rules.cost.r_ingest_headroom.06"), T("ech.share")], top),
         refs=[D_TIERS], source="settings.json / indices_stats.json / nodes_stats.json / commercial/data_stream.json / commercial/ilm_explain.json / commercial/ilm_policies.json")]
 
 
