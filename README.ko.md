@@ -19,6 +19,8 @@ Elastic [support-diagnostics](https://github.com/elastic/support-diagnostics) �
 
 ---
 
+[Engineering Notes](https://munsik.github.io/engineering-notes/) · [폐쇄망 점검 절차](https://munsik.github.io/engineering-notes/operations/09-offline-diagnostics/) · [도구](https://munsik.github.io/engineering-notes/tools/#esdoctor)
+
 ## 목차
 
 - [주요 특징](#주요-특징)
