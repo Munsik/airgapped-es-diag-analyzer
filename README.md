@@ -19,6 +19,8 @@ It makes no network calls and uses only the Python standard library.
 
 ---
 
+[Engineering Notes](https://munsik.github.io/engineering-notes/en/) · [Plan an offline investigation](https://munsik.github.io/engineering-notes/en/operations/09-offline-diagnostics/) · [Tools](https://munsik.github.io/engineering-notes/en/tools/#esdoctor)
+
 ## Table of contents
 
 - [Key features](#key-features)
