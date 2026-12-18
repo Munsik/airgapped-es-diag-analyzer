@@ -1,8 +1,8 @@
+[English](README.md) · **한국어**
+
 # esdoctor — Elasticsearch 진단 번들 오프라인 분석기
 
-[English](README.md) · 한국어
-
-**진단 파일을 사이트 밖으로 내보내지 않고 Elasticsearch 진단 번들을 분석합니다.**
+support-diagnostics로 수집한 ZIP 파일이나 압축을 푼 폴더를 준비하세요. 오프라인 보고서에서 자료가 부족해 판단을 보류한 항목과 조치가 필요한 항목을 구분해 볼 수 있습니다.
 
 **버전 0.15.0** · Elasticsearch 8.0~8.19 및 9.0~9.6 버전별 판정 · Python 3.8+ · 외부 의존성 없음
 
@@ -55,9 +55,9 @@ Elastic [support-diagnostics](https://github.com/elastic/support-diagnostics) �
 - **tier 인식** — hot/warm/cold/frozen 을 구분해 같은 역할끼리만 비교
 - **비교 모드** — 이전 번들과 비교해 누적 카운터를 "지금도 증가 중인가" 로 판정하고, 노드별 이전/지금 표를 보여 줌. 번들이 3개 이상이면 사이징용 구간별 처리량(peak/off-peak)도 계산
 - **대형 번들 대응** — 수백 MB 파일(cluster_state, mapping)은 필요한 조각만 파싱하거나 인덱스 단위로 요약하며 읽어 메모리를 제한
-- **기존 번들 활용 범위** — 9.4.4 및 9.5.3 진단 번들 104개 파일 중 63개를 판정에 사용, 나머지 41개는 중복·기능 미사용 시 비어 있음·판정 대상 아님으로 사유를 [COVERAGE.md](COVERAGE.md) 에 기록
+- **기존 번들 활용 범위** — 9.4.4 및 9.5.3 진단 번들 104개 파일 중 63개를 판정에 사용, 나머지 41개는 중복·기능 미사용 시 비어 있음·판정 대상 아님으로 사유를 [COVERAGE.ko.md](COVERAGE.ko.md) 에 기록
 - **미수집·도구 오류 구분** — 파일이 없으면 판정하지 않고, 룰 하나가 실패해도 리포트는 끝까지 생성
-- **투명한 명세** — 판정 조건·임계값을 코드에서 자동 추출한 [RULES.md](RULES.md)
+- **투명한 명세** — 판정 조건·임계값을 코드에서 자동 추출한 [RULES.ko.md](RULES.ko.md)
 - **단일 파일 HTML 리포트** — 인라인 CSS/JS 만 사용해 어떤 브라우저에서도 오프라인으로 열림
 
 ---
@@ -411,9 +411,9 @@ python3 analyze.py diagnostic.zip --support-summary support-summary.md --mask st
 
 | 문서 | 내용 |
 | --- | --- |
-| [RULES.ko.md](RULES.ko.md) ([English](RULES.md)) | 137개 룰 전체 명세 — 판정 조건, 임계값(현재 값·출처), 필요 입력, 참고 문서, 설정 지식 베이스. **코드에서 자동 생성** |
-| [COVERAGE.ko.md](COVERAGE.ko.md) ([English](COVERAGE.md)) | Elastic 공식 문서 항목별 반영 여부와 판정할 수 없는 항목의 이유 |
-| [CHANGELOG.ko.md](CHANGELOG.ko.md) ([English](CHANGELOG.md)) | 변경 이력 — 이전 동작 → 현재 동작과 근거 |
+| [RULES.ko.md](RULES.ko.md) | 137개 룰 전체 명세 — 판정 조건, 임계값(현재 값·출처), 필요 입력, 참고 문서, 설정 지식 베이스. **코드에서 자동 생성** |
+| [COVERAGE.ko.md](COVERAGE.ko.md) | Elastic 공식 문서 항목별 반영 여부와 판정할 수 없는 항목의 이유 |
+| [CHANGELOG.ko.md](CHANGELOG.ko.md) | 변경 이력 — 이전 동작 → 현재 동작과 근거 |
 
 RULES.md 와 RULES.ko.md 는 직접 수정하지 않습니다. 룰을 바꾼 뒤 재생성합니다.
 
@@ -432,7 +432,7 @@ python3 analyze.py --print-thresholds > my.json   # 기본값 추출
 python3 analyze.py bundle.zip --thresholds my.json
 ```
 
-임계값 147개의 출처(`[공식]` / `[도구]`)는 `esdoctor/thresholds.py` 주석과 RULES.md 부록에 있습니다. `[공식]` 값은 바꾸지 않는 것을 권장합니다.
+임계값 147개의 출처(`[공식]` / `[도구]`)는 `esdoctor/thresholds.py` 주석과 RULES.md 부록에 있습니다. `[공식]` 값은 바꾸지 마세요.
 
 ---
 

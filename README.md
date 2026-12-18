@@ -1,8 +1,8 @@
+**English** · [한국어](README.ko.md)
+
 # esdoctor: offline analyzer for Elasticsearch diagnostic bundles
 
-English · [한국어](README.ko.md)
-
-**Analyze Elasticsearch diagnostic bundles without the files ever leaving the site.**
+Start with a ZIP or extracted directory from support-diagnostics. The offline report separates missing evidence from findings that need attention.
 
 **Version 0.15.0** · Version-aware checks for Elasticsearch 8.0 through 8.19 and 9.0 through 9.6 · Python 3.8+ · No external dependencies
 
@@ -55,9 +55,9 @@ It makes no network calls and uses only the Python standard library.
 - **Tier awareness**: hot/warm/cold/frozen are separated, and only nodes with the same role are compared
 - **Comparison mode**: compares against an earlier bundle to decide whether a cumulative counter is still increasing, with a before/now table per node. With three or more bundles it also reports throughput per interval (peak and off-peak) for sizing
 - **Large bundle handling**: files of several hundred MB (cluster_state, mapping) are parsed only where needed or summarized per index, which keeps memory bounded
-- **Historical bundle coverage**: 63 of the 104 files in the 9.4.4 and 9.5.3 reference bundles are used for findings. For the other 41, [COVERAGE.md](COVERAGE.md) ([한국어](COVERAGE.ko.md)) gives the reason: duplicate, empty when the feature is unused, or not a basis for findings
+- **Historical bundle coverage**: 63 of the 104 files in the 9.4.4 and 9.5.3 reference bundles are used for findings. For the other 41, [COVERAGE.md](COVERAGE.md) gives the reason: duplicate, empty when the feature is unused, or not a basis for findings
 - **Not collected vs tool error**: a finding is skipped when its input file is missing, and the report is still generated when a single rule fails
-- **Transparent specification**: [RULES.md](RULES.md) ([한국어](RULES.ko.md)) lists every condition and threshold, extracted from the code
+- **Transparent specification**: [RULES.md](RULES.md) lists every condition and threshold, extracted from the code
 - **Single-file HTML report**: inline CSS and JS only, so it opens offline in any browser
 
 ---
@@ -411,9 +411,9 @@ Limits: values shorter than 6 characters can overlap ordinary words, so they are
 
 | Document | Contents |
 | --- | --- |
-| [RULES.md](RULES.md) ([한국어](RULES.ko.md)) | Full specification of all 137 rules: conditions, thresholds (current value and source), required input, reference docs, settings knowledge base. **Generated from the code** |
-| [COVERAGE.md](COVERAGE.md) ([한국어](COVERAGE.ko.md)) | Which official doc items are covered, and why some items cannot be judged |
-| [CHANGELOG.md](CHANGELOG.md) ([한국어](CHANGELOG.ko.md)) | Change history: previous behavior → current behavior, and the reason |
+| [RULES.md](RULES.md) | Full specification of all 137 rules: conditions, thresholds (current value and source), required input, reference docs, settings knowledge base. **Generated from the code** |
+| [COVERAGE.md](COVERAGE.md) | Which official doc items are covered, and why some items cannot be judged |
+| [CHANGELOG.md](CHANGELOG.md) | Change history: previous behavior → current behavior, and the reason |
 
 Do not edit RULES.md or RULES.ko.md by hand. Regenerate them after you change a rule.
 
@@ -512,7 +512,7 @@ The limits below come from what a diagnostic bundle collects, not from the tool.
 - **Hot threads is a 500ms snapshot** taken at collection time. If you collect when the cluster is idle, it shows no signal.
 - The disk saturation forecast (DIF-008) is a linear extrapolation between two points in time.
 
-[COVERAGE.md](COVERAGE.md) ([한국어](COVERAGE.ko.md)) lists every item that cannot be judged, with the reason.
+[COVERAGE.md](COVERAGE.md) lists every item that cannot be judged, with the reason.
 
 ---
 
