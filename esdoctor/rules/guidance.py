@@ -360,8 +360,8 @@ def r_logsdb_shard_size(ctx):
     Basis: rollover always runs at 200M documents per shard (official), and the official docs note that space-efficient data
     reaches 200M documents before 50GB. logsdb sorts by host.name and @timestamp by default (official), and index sorting
     costs time at flush and merge (official). force merge to one segment needs up to 3x the shard size in free space (official),
-    and large shards take longer to recover (official). The 30GB upper end is not an official number: it follows an Elastic
-    internal discussion that 10-30GB suits logsdb and TSDB. The official 10-50GB range and SHD-003 (50GB and above) still apply.
+    and large shards take longer to recover (official). The 30GB upper end is not an official number: this tool
+    sets it with the points above in mind. The official 10-50GB range and SHD-003 (50GB and above) still apply.
 
     Partially mounted (frozen) indices are skipped because their size is the cache size. Per index, the largest primary
     shard is rated. logsdb_shard_gb_high <= largest primary < shard_size_gb_warn → SHD-014 (Info, listed per index), except

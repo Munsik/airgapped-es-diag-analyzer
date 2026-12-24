@@ -245,7 +245,7 @@ Limits of the diagnostics bundle: `cluster_settings_defaults` does not hold pure
 | Index sorting costs time at flush and merge (Index sorting) | Used | Reasons in SHD-014 and ILM-009 |
 | `max_num_segments=1` can need up to 3 times the shard size in free space; the force_merge pool is `max(1, processors/8)` (Force merge API) | Implemented | ILM-008, ILM-009 |
 | searchable_snapshot `force_merge_index` (default true) merges to one segment in the tier of the preceding phase (ILM searchable snapshot) | Implemented | ILM-008 |
-| logsdb shards of 10-30 GB | Tool threshold | SHD-014 (30 GB or more, Info), SHD-015 (rolled over under 10 GB, Info). 30 GB is not an official number; it follows an Elastic internal discussion. The official 10-50 GB range stays as it is |
+| logsdb shards of 10-30 GB | Tool threshold | SHD-014 (30 GB or more, Info), SHD-015 (rolled over under 10 GB, Info). 30 GB is not an official number; the tool sets it. The official 10-50 GB range stays as it is |
 | Priority between the implicit 200M condition and `min_*` conditions | Not implemented | The official docs do not describe how they interact |
 | `logsdb_columnar` mode | Not implemented | GA status not confirmed |
 

@@ -243,7 +243,7 @@ ECH/ECE/ECK 배포로 감지되면 위 CFG 항목은 오케스트레이터 관�
 | index sorting 은 flush·merge 때 비용 (Index sorting) | 반영 | SHD-014, ILM-009 의 근거 |
 | `max_num_segments=1` force merge 는 최대 3배 여유 공간, force_merge pool 은 `max(1, processors/8)` (Force merge API) | 구현 | ILM-008, ILM-009 |
 | searchable_snapshot 의 `force_merge_index`(기본 true)는 앞 단계 tier 에서 1 segment 로 merge (ILM searchable snapshot) | 구현 | ILM-008 |
-| logsdb shard 10~30GB | 도구 판단 | SHD-014(30GB 이상, 참고), SHD-015(10GB 미만 롤오버, 참고). 30GB 는 공식 수치가 아니라 Elastic 내부 논의를 따른 값이며, 공식 10~50GB 는 그대로 둠 |
+| logsdb shard 10~30GB | 도구 판단 | SHD-014(30GB 이상, 참고), SHD-015(10GB 미만 롤오버, 참고). 30GB 는 공식 수치가 아니라 도구가 정한 기준이며, 공식 10~50GB 는 그대로 둠 |
 | 암묵 2억건 조건과 `min_*` 조건의 우선순위 | 미반영 | 공식 문서에 관계가 적혀 있지 않음 |
 | `logsdb_columnar` 모드 | 미반영 | GA 여부 미확인 |
 

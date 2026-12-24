@@ -1281,7 +1281,7 @@ logsdb 인덱스의 primary shard 크기를 10~30GB 범위와 비교한다(도�
 근거: rollover 는 샤드 문서 수가 2억건에 닿으면 항상 실행되고(공식), 공식 문서도 공간 효율이 좋은 데이터는 50GB 전에
 2억건에 닿는다고 설명한다. logsdb 는 기본으로 host.name, @timestamp 로 정렬하고(공식), index sorting 은 flush·merge 때
 비용이 든다(공식). 1 segment force merge 는 shard 크기의 최대 3배 여유 공간이 필요하고(공식), 큰 shard 는 복구가 오래 걸린다(공식).
-30GB 상한은 공식 수치가 아니다. logsdb·TSDB 에는 10~30GB 가 맞다는 Elastic 내부 논의를 따른다. 공식 10~50GB 범위와
+30GB 상한은 공식 수치가 아니라 위 근거를 고려해 이 도구가 정한 기준이다. 공식 10~50GB 범위와
 SHD-003(50GB 이상)은 그대로 적용한다.
 
 partial mount(frozen) 인덱스는 크기가 캐시 크기라 제외한다. 인덱스마다 가장 큰 primary shard 로 판정한다.
