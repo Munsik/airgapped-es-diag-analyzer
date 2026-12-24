@@ -56,7 +56,7 @@ P = {
         lint="| %s strings, 0 problems |", vl="| %s passed |", db="across %s scenarios", db2="| %s passed, 0 failed |"),
     "ko": dict(
         files=("README.ko.md", "RULES.ko.md", "COVERAGE.ko.md", "CHANGELOG.ko.md"),
-        rules="**%d개 판정 룰** \u2014 단일 번들 %d개 + 두 번들 비교 %d개",
+        rules="**%d개 판정 룰**: 단일 번들 %d개 + 두 번들 비교 %d개",
         docrow="| [RULES.ko.md](RULES.ko.md) ([English](RULES.md)) | %d개 룰",
         basis=dict(official="공식 기준", fact="사실 보고", tool="도구 판단"),
         thr="임계값 %d개", kb_index="인덱스 설정 지식 베이스(%d종)",
