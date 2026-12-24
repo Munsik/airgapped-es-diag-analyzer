@@ -411,9 +411,9 @@ Limits: values shorter than 6 characters can overlap ordinary words, so they are
 
 | Document | Contents |
 | --- | --- |
-| [RULES.md](RULES.md) | Full specification of all 137 rules: conditions, thresholds (current value and source), required input, reference docs, settings knowledge base. **Generated from the code** |
-| [COVERAGE.md](COVERAGE.md) | Which official doc items are covered, and why some items cannot be judged |
-| [CHANGELOG.md](CHANGELOG.md) | Change history: previous behavior → current behavior, and the reason |
+| [RULES.md](RULES.md) ([한국어](RULES.ko.md)) | Full specification of all 137 rules: conditions, thresholds (current value and source), required input, reference docs, settings knowledge base. **Generated from the code** |
+| [COVERAGE.md](COVERAGE.md) ([한국어](COVERAGE.ko.md)) | Which official doc items are covered, and why some items cannot be judged |
+| [CHANGELOG.md](CHANGELOG.md) ([한국어](CHANGELOG.ko.md)) | Change history: previous behavior → current behavior, and the reason |
 
 Do not edit RULES.md or RULES.ko.md by hand. Regenerate them after you change a rule.
 
@@ -578,7 +578,7 @@ python3 tools/gen_rules_doc.py
 bash tests/run_all.sh <bundle-for-validation.zip>
 # 3) (optional) Build the single-file distribution and attach it to GitHub Releases (do not commit it)
 python3 tools/build_pyz.py        # dist/esdoctor.pyz
-git tag v0.13.0
+git tag v<version>
 ```
 
 Validation diagnostic bundles and their analysis reports contain customer environment information (cluster names, index names, hosts), so do not commit them to the repository.

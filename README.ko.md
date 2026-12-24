@@ -411,9 +411,9 @@ python3 analyze.py diagnostic.zip --support-summary support-summary.md --mask st
 
 | 문서 | 내용 |
 | --- | --- |
-| [RULES.ko.md](RULES.ko.md) | 137개 룰 전체 명세 — 판정 조건, 임계값(현재 값·출처), 필요 입력, 참고 문서, 설정 지식 베이스. **코드에서 자동 생성** |
-| [COVERAGE.ko.md](COVERAGE.ko.md) | Elastic 공식 문서 항목별 반영 여부와 판정할 수 없는 항목의 이유 |
-| [CHANGELOG.ko.md](CHANGELOG.ko.md) | 변경 이력 — 이전 동작 → 현재 동작과 근거 |
+| [RULES.ko.md](RULES.ko.md) ([English](RULES.md)) | 137개 룰 전체 명세 — 판정 조건, 임계값(현재 값·출처), 필요 입력, 참고 문서, 설정 지식 베이스. **코드에서 자동 생성** |
+| [COVERAGE.ko.md](COVERAGE.ko.md) ([English](COVERAGE.md)) | Elastic 공식 문서 항목별 반영 여부와 판정할 수 없는 항목의 이유 |
+| [CHANGELOG.ko.md](CHANGELOG.ko.md) ([English](CHANGELOG.md)) | 변경 이력 — 이전 동작 → 현재 동작과 근거 |
 
 RULES.md 와 RULES.ko.md 는 직접 수정하지 않습니다. 룰을 바꾼 뒤 재생성합니다.
 
@@ -577,7 +577,7 @@ python3 tools/gen_rules_doc.py
 bash tests/run_all.sh <검증용 번들.zip>
 # 3) (선택) 단일 파일 배포본 생성 → GitHub Releases 에 첨부(저장소에는 넣지 않음)
 python3 tools/build_pyz.py        # dist/esdoctor.pyz
-git tag v0.13.0
+git tag v<version>
 ```
 
 검증용 진단 번들과 그 분석 리포트에는 고객 환경 정보(클러스터 이름, 인덱스 이름, 호스트)가 들어 있으므로 저장소에 올리지 않습니다.
