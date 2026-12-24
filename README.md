@@ -2,20 +2,15 @@
 
 # esdoctor: offline analyzer for Elasticsearch diagnostic bundles
 
-Start with a ZIP or extracted directory from support-diagnostics. The offline report separates missing evidence from findings that need attention.
+esdoctor reads a bundle made by Elastic [support-diagnostics](https://github.com/elastic/support-diagnostics) and writes a report of current problems, likely problems and risky settings. It runs **inside an air-gapped network**: no network calls, no packages to install, just Python. It was built for sites whose security policy does not let diagnostic files leave.
 
-**Version 0.15.0** · Version-aware checks for Elasticsearch 8.0 through 8.19 and 9.0 through 9.6 · Python 3.8+ · No external dependencies
+**Version 0.15.0** · Elasticsearch 8.0 through 8.19 and 9.0 through 9.6 · Python 3.8+ · No external dependencies
 
-esdoctor analyzes bundles created by Elastic [support-diagnostics](https://github.com/elastic/support-diagnostics) **inside an air-gapped network** and produces a report of current issues, potential issues and configuration risks.
+Every finding shows what it is based on: an official Elastic threshold, a fact reported by Elasticsearch, or a threshold set by this tool. Items that could not be checked are listed separately, so missing data never looks like a pass.
 
-It is built for environments where security policy does not allow diagnostic files to leave the site.
-It makes no network calls and uses only the Python standard library.
+> **Tested on real bundles:** `api` mode on Elastic Cloud Hosted 9.4.4, 9.5.3 and 9.6.0, and `local` mode on a self-managed 8.19.21 single node. `remote` mode and multi-node `local` mode have only been tested with synthetic data. [Details](#baseline-version)
 
-> **Validation scope: verified on real bundles in api mode (ECH 9.4.4, 9.5.3 and 9.6.0) and in local mode (self-managed 8.19.21, single node, including server logs and `syscalls/`). Remote mode and multi-node local mode bundles have not been verified on real bundles yet.**
->
-> **9.6.0 validation**  The changes were checked against official documentation, v9.6.0 source and synthetic fixtures. One real ECH 9.6.0 API capture was also checked. See [evidence and on-site checks](COVERAGE.md#es96).
->
-> **This is not an official Elastic tool and does not replace analysis by Elastic Support.** Findings rest on facts recorded in the bundle and on the published official docs. Every finding states whether its basis is an official threshold, a fact reported by Elasticsearch, or a threshold set by the tool.
+This is a personal project, not an official Elastic tool.
 
 ---
 
@@ -55,9 +50,9 @@ It makes no network calls and uses only the Python standard library.
 - **Tier awareness**: hot/warm/cold/frozen are separated, and only nodes with the same role are compared
 - **Comparison mode**: compares against an earlier bundle to decide whether a cumulative counter is still increasing, with a before/now table per node. With three or more bundles it also reports throughput per interval (peak and off-peak) for sizing
 - **Large bundle handling**: files of several hundred MB (cluster_state, mapping) are parsed only where needed or summarized per index, which keeps memory bounded
-- **Historical bundle coverage**: 63 of the 104 files in the 9.4.4 and 9.5.3 reference bundles are used for findings. For the other 41, [COVERAGE.md](COVERAGE.md) gives the reason: duplicate, empty when the feature is unused, or not a basis for findings
+- **Bundle coverage**: findings use 63 of the 104 files in the 9.4.4 and 9.5.3 reference bundles. [COVERAGE.md](COVERAGE.md) explains why the other 41 are not used
 - **Not collected vs tool error**: a finding is skipped when its input file is missing, and the report is still generated when a single rule fails
-- **Transparent specification**: [RULES.md](RULES.md) lists every condition and threshold, extracted from the code
+- **Published rules**: [RULES.md](RULES.md) lists every condition and threshold, extracted from the code
 - **Single-file HTML report**: inline CSS and JS only, so it opens offline in any browser
 
 ---
@@ -169,7 +164,7 @@ bash tools/build_binary.sh     # dist/esdoctor (PyInstaller, uses a build-only v
 | `api` | REST API responses | Findings based on state, configuration and statistics |
 | `local` / `remote` | API + server logs (elasticsearch.log, gc.log) + `syscalls/` | Everything above, plus log pattern analysis and OS settings (SYS-001 to SYS-004) |
 
-Logs show when an event happened, so collect in `local` or `remote` mode when you can.
+Logs show when an event happened, so use `local` or `remote` mode when you can.
 
 > **Note:** `syscalls/` in local mode holds values from the one host where the diagnostics ran.
 > When you analyze a local or remote mode bundle, also check "Input not collected" and "Tool errors" at the bottom of the report.
@@ -185,16 +180,16 @@ Logs show when an event happened, so collect in `local` or `remote` mode when yo
 | --- | --- |
 | Elasticsearch version used as the baseline | **9.6** |
 | Date checked against the official docs | 2026-12 |
-| Verified on real bundles | 9.4.4 (ECH, 3 nodes, single tier) and 9.5.3 (ECH, 14 nodes, hot/warm/cold/frozen) and 9.6.0 (ECH), both in api mode |
+| Verified on real bundles | 9.4.4 (ECH, 3 nodes, single tier), 9.5.3 (ECH, 14 nodes, hot/warm/cold/frozen) and 9.6.0 (ECH), all in api mode |
 | Verified collection modes | **api** (the bundles above) and **local** (self-managed ES 8.19.21 single node on Rocky Linux 9, collected with diagnostics 9.4.1). **Remote and multi-node local are not verified** |
 | Large bundle check | 9.5.3 bundle (2,494 indices, cluster\_state 190MB, mapping 178MB): analysis in 7 seconds, peak memory about 0.9GB |
 | Minimum supported version | 8.0 (limited observations for earlier versions) |
 
-**9.6 is the documentation ceiling.** Check the version sources and node counts in the report. The analyzer reconciles `version.json`, the product version in the manifest and individual node versions. It ignores the collector version.
+The rules have been checked against the official docs up to 9.6. For 9.6.0, see the [changes and on-site checks](COVERAGE.md#es96). To find the cluster version, the tool compares `version.json`, the product version in the manifest and the version of each node. The report shows which sources it used. The version of the diagnostics tool itself is not used.
 
-- Findings link to the [matching minor archive for 8.x](https://www.elastic.co/guide/en/elasticsearch/reference/8.19/index.html) or [cumulative documentation for 9.x](https://www.elastic.co/docs/get-started/versioning-availability). No network access occurs during analysis.
-- Mixed, incomplete, unsupported, prerelease and Serverless evidence results in `VER-001`. Only selected observations and verifiable per-node queue differences remain. Action advice is withheld. Different or uncertain versions suppress new and resolved findings (`DIF-012`).
-- Existing indices use explicit settings and `index.version.created`. Unresolved default comparisons are counted separately. See [coverage and bundle acceptance checks](COVERAGE.md#versions).
+- Findings link to the [matching minor archive for 8.x](https://www.elastic.co/guide/en/elasticsearch/reference/8.19/index.html) or [cumulative documentation for 9.x](https://www.elastic.co/docs/get-started/versioning-availability). The analysis itself does not open them.
+- If node versions are mixed, missing, unsupported or prerelease, or the bundle comes from Serverless, the report shows `VER-001` and keeps only a few observations without advice. Two bundles with different or unknown versions are not compared for new and resolved findings (`DIF-012`).
+- For existing indices, defaults follow `index.version.created`. Comparisons that cannot be resolved are left out and counted. See [version coverage and bundle checks](COVERAGE.md#versions).
 
 ### Findings that depend on the version
 
@@ -319,7 +314,7 @@ Rollover always runs once a shard reaches 200M documents, whatever the other con
 | ILM-008 | Free disk on the tier that runs a one-segment force merge is under 3 times the largest primary shard (official) |
 | ILM-009 | An index has been in force merge for 24 hours or more (tool threshold, Info) |
 
-logsdb stores data efficiently, so it usually reaches 200M documents before 50GB. The official 10-50GB range stays as it is, and logsdb alone gets 30GB as a tool upper bound. The reasons are the merge cost of index sorting, the free space for a one-segment force merge (up to 3 times), and recovery time, each backed by the official docs. 30GB itself is not an official number; it follows an Elastic internal discussion. The finding lists, per index, the largest shard, its document count, bytes per document and the estimated rollover condition. Partially mounted (frozen) indices are skipped because their size is the cache size.
+logsdb stores data efficiently, so it usually reaches 200M documents before 50GB. The official 10-50GB range stays as it is, and logsdb alone gets 30GB as a tool upper bound. The reasons are the merge cost of index sorting, the free space for a one-segment force merge (up to 3 times), and recovery time, each backed by the official docs. 30GB itself is not an official number. The finding lists, per index, the largest shard, its document count, bytes per document and the estimated rollover condition. Partially mounted (frozen) indices are skipped because their size is the cache size.
 
 ### Comparison mode
 
@@ -333,6 +328,7 @@ logsdb stores data efficiently, so it usually reaches 200M documents before 50GB
 | DIF-009 to DIF-011 | Throughput and its distribution in the interval, index growth, index creation and deletion |
 | DIF-012 | Change in findings (new / worse / resolved) |
 | DIF-013 | Warns when the two bundles come from different clusters (cluster_uuid differs, for example). Treat the comparison findings as reference only |
+| DIF-014 | Throughput per interval (peak and off-peak), when three or more bundles are given |
 
 ---
 
@@ -474,7 +470,7 @@ bash tests/run_all.sh                 # Synthetic and documentation checks
 bash tests/run_all.sh diagnostic.zip
 ```
 
-Results for checks requiring a real bundle are historical reference results. The 9.6.0 ECH API capture was checked separately.
+Without a bundle, the checks that need one (`verify_logic.py`, `drive_branches.py`, `fuzz_rules.py`) are skipped. Their results below come from the reference bundles.
 
 | Check | Content | Current result |
 | --- | --- | --- |
@@ -491,6 +487,7 @@ Results for checks requiring a real bundle are historical reference results. The
 | `tests/test_es96.py` | 9.6 evidence, version boundaries, missing inputs and bilingual reports on synthetic data | 20 passed |
 | `tests/test_es95.py` | Version-dependent defaults: merge policy defaults by version, allow_rebalance from 8.16, the columnar, logsdb_columnar and vectordb_document index modes (DISK-006, DISK-007, IDX-013, PERF-008, SET-006), and the monitoring plugin deprecation (OPS-007), on synthetic data, in both languages. No external bundle needed | 0 failures |
 | `tests/test_audit_0143.py` | Fixes from the 0.14.3 logic audit: transient over persistent settings, failure store indices, API error bodies as missing, the comparison base, restart-aware deltas (DIF-005/006/007), DIF-013 gating, DIF-008 on used bytes and tier membership, DIF-009 minimum volume, DIF-012 with skipped rules, the time-based merge policy, gz log tails, OVS-001 shrink factors, MAP-004 on rolled-over indices, container detection (OS-001) and the fixes from the review on a real Elastic Cloud bundle (JVM memory pressure, io_ticks wrap, time-based segments and more), on synthetic data. No external bundle needed | 0 failures |
+| `tests/test_audit_final.py` | Fixes from the last rule-by-rule review of 0.14.3: shared parsing, settings knowledge base, comparison mode, and findings such as SYS-004, SNP-001, LIC-001, SEC-001 and DISK-002, on synthetic data. No external bundle needed | 60 checks, 0 failures |
 | `tests/test_bottleneck_cost.py` | Bottleneck summary, recently restarted nodes left out of comparisons (HOT-001, 002, PERF-012, DIF-009), FRZ-002, PERF-013, ING-001, COST-001 to 006, bottleneck causes scoped to the symptom tiers, DIF-008 per tier, DIF-014 interval checks and SET-005 per tier on synthetic data, in both languages. No external bundle needed | 0 failures |
 | `tests/test_handoff.py` | Support summary: no canary identifier (cluster, node, host, IP, path, certificate, license, repository, index, log, stack) is left at any level, mapping round trip, no summary when masking fails, CLI options. No external bundle needed | 0 failures |
 | `tests/check_docs.py` | Numbers, lists and links in README, RULES, COVERAGE and CHANGELOG match the code; finding IDs match the evidence basis table | 0 mismatches |
@@ -529,6 +526,9 @@ The limits below come from what a diagnostic bundle collects, not from the tool.
 │   ├── thresholds.py           # all thresholds (with source comments)
 │   ├── settings_kb.py          # settings knowledge base (defaults, type, meaning, impact)
 │   ├── basis.py                # evidence basis of findings
+│   ├── versions.py             # resolves the Elasticsearch version from the bundle
+│   ├── references.py           # links to the official docs by version
+│   ├── mapsum.py               # summarizes large mapping files per index
 │   ├── engine.py               # rule execution and isolation, not-collected handling, overall result, version check
 │   ├── envcheck.py             # runtime environment check (--check-env)
 │   ├── mask.py                 # masking for the Support summary (alias replacement, leak check)
@@ -537,8 +537,8 @@ The limits below come from what a diagnostic bundle collects, not from the tool.
 │   ├── i18n/                   # ko.txt and en.txt message catalogs, T() / tr() / N_()
 │   ├── model.py                # Finding / Severity
 │   ├── util.py                 # unit parsing, safe accessors (num, dicts, strs, items)
-│   ├── rules/                  # cluster · settings · nodes · shards · sharding · guidance · hotspot · cost · ops · deep · runtime
-│   └── report/                 # text (console, Markdown) · html (single file) · handoff (Support summary)
+│   ├── rules/                  # cluster · settings · nodes · shards · sharding · guidance · hotspot · cost · ops · deep · runtime · syscalls
+│   └── report/                 # text (console, Markdown) · html (single file) · dashboard (HTML overview) · handoff (Support summary)
 ├── tools/
 │   ├── gen_rules_doc.py        # RULES.md generator + consistency check
 │   ├── build_pyz.py            # build the single-file distribution (esdoctor.pyz), optional
@@ -550,15 +550,17 @@ The limits below come from what a diagnostic bundle collects, not from the tool.
 │   ├── lint_format.py          # static check of format strings
 │   ├── verify_logic.py         # assertions on calculation logic
 │   ├── drive_branches.py       # drives every finding branch
-│   ├── fuzz_rules.py          # input mutation fuzzing
+│   ├── fuzz_rules.py           # input mutation fuzzing
 │   ├── test_handoff.py         # Support summary and masking checks (synthetic data)
 │   ├── test_logsdb.py          # document limit, logsdb and force merge checks (synthetic data)
 │   ├── test_write_path.py      # write path and operations checks (synthetic data)
 │   ├── test_bottleneck_cost.py # bottleneck summary and storage cost checks (synthetic data)
 │   ├── test_doc_audit.py       # fixes from the official documentation audit (synthetic data)
+│   ├── test_versions.py        # version detection, links and masking (synthetic data)
 │   ├── test_es96.py            # 9.6 synthetic bundle checks
 │   ├── test_es95.py            # Elasticsearch 9.5 baseline checks (synthetic data)
 │   ├── test_audit_0143.py      # 0.14.3 logic audit checks (synthetic data)
+│   ├── test_audit_final.py     # final 0.14.3 rule review checks (synthetic data)
 │   └── make_broken_bundle.py   # create a bundle with injected failures
 ├── docs/STYLE.md              # style and glossary
 ├── README.md / README.ko.md
@@ -587,4 +589,4 @@ Validation diagnostic bundles and their analysis reports contain customer enviro
 
 ## License
 
-This project is open-sourced software licensed under the [MIT license](LICENSE).
+[MIT License](LICENSE)
